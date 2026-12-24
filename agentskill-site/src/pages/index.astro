@@ -1,0 +1,103 @@
+---
+import Command from "@/components/Command.astro";
+import ExampleView from "@/components/ExampleView.astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { examples } from "@/lib/examples";
+import { agentPrompt, languages, summary, unixCommand, windowsCommand } from "@/lib/readme";
+import { links, siteName } from "@/lib/site";
+
+const [example] = examples;
+const [beforeName, afterName] = summary.split("`AGENTS.md`");
+---
+
+<BaseLayout
+  title={`${siteName}: AGENTS.md From Evidence`}
+  description={summary.replaceAll("`", "")}
+  home
+>
+  <section class="hero band">
+    <div class="wrap">
+      <h1>{siteName}</h1>
+      <p class="lead">
+        {beforeName}
+        <mark>AGENTS.md</mark>
+        {afterName}
+      </p>
+      <p class="actions">
+        <a class="button" href="/docs/">
+          Read The Docs
+        </a>
+        <a class="button button-plain" href={links.repository}>
+          View On GitHub
+        </a>
+      </p>
+    </div>
+  </section>
+
+  <section class="install band" aria-labelledby="install">
+    <div class="wrap">
+      <h2 id="install" class="hidden-text">
+        Install
+      </h2>
+      <Command id="install-unix" label="Linux And macOS" command={unixCommand} />
+      <Command id="install-windows" label="Windows" command={windowsCommand} />
+      <p>
+        <a href="/docs/installation/">Requirements And Other Ways To Install</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="chapter wrap" aria-labelledby="evidence">
+    <div class="intro">
+      <h2 id="evidence">Every Rule Has A Source</h2>
+      <p>
+        Agentskill reads your repository and reports facts. Your coding agent turns them into rules,
+        and Agentskill checks the result.
+      </p>
+      <p>
+        The evidence below is the program's own output. The document was written for this page from
+        it, after the rules of the skill.
+      </p>
+    </div>
+    {example && <ExampleView example={example} level={3} />}
+    <p class="after">
+      <a href="/examples/">See All Examples</a>
+    </p>
+  </section>
+
+  <section class="chapter wrap" aria-labelledby="agents">
+    <div class="intro">
+      <h2 id="agents">Give It To Your Agent</h2>
+      <p>
+        Paste this prompt into your coding agent. It installs Agentskill, collects the evidence,
+        writes the documents, and checks them.
+      </p>
+    </div>
+    <div class="prompt">
+      <button class="copy button" type="button" data-copy="prompt">
+        Copy The Prompt
+      </button>
+      <details>
+        <summary>Read The Prompt</summary>
+        <pre
+          id="prompt"
+          role="region"
+          tabindex="0"
+          aria-label="Prompt"
+        ><code>{agentPrompt}</code></pre>
+      </details>
+    </div>
+  </section>
+
+  <section class="chapter wrap" aria-labelledby="languages">
+    <div class="intro">
+      <h2 id="languages">Supported Languages</h2>
+      <p>YAML, JSON, TOML, XML, and Markdown are read as well, beside these languages.</p>
+    </div>
+    <ul class="languages">
+      {languages.map((language) => (
+        <li>{language}</li>
+      ))}
+    </ul>
+  </section>
+</BaseLayout>

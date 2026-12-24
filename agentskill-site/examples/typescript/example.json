@@ -1,0 +1,81 @@
+{
+  "title": "A TypeScript Package",
+  "summary": "Two source files, one test, and a strict compiler setting.",
+  "fixture": "agentskill-skill/examples/typescript",
+  "document": "AGENTS.md",
+  "evidence": [
+    {
+      "id": "language.typescript"
+    },
+    {
+      "path": "graph.typescript.edges.0",
+      "only": ["from", "to"],
+      "source": "src/index.ts"
+    },
+    {
+      "path": "graph.typescript.most_depended_on.0",
+      "source": "src/user.ts"
+    },
+    {
+      "path": "config.typescript.type_checker.settings",
+      "source": "tsconfig.json"
+    },
+    {
+      "path": "tests.typescript.coverage_shape.mapped.0",
+      "source": "src/user.test.ts"
+    },
+    {
+      "id": "test.command.1"
+    },
+    {
+      "path": "measure.typescript.indentation",
+      "only": ["size", "unit"],
+      "source": "src/"
+    },
+    {
+      "path": "symbols.typescript.classes.patterns.PascalCase",
+      "source": "src/user.ts"
+    },
+    {
+      "id": "test.representative.typescript"
+    }
+  ],
+  "citations": [
+    {
+      "text": "TypeScript package",
+      "evidence": 1
+    },
+    {
+      "text": "imports `src/user.ts`",
+      "evidence": 2
+    },
+    {
+      "text": "used by two files",
+      "evidence": 3
+    },
+    {
+      "text": "`strict` on",
+      "evidence": 4
+    },
+    {
+      "text": "together with `src/user.test.ts`",
+      "evidence": 5
+    },
+    {
+      "text": "npm test",
+      "evidence": 6
+    },
+    {
+      "text": "2 spaces",
+      "evidence": 7
+    },
+    {
+      "text": "classes in PascalCase",
+      "evidence": 8
+    },
+    {
+      "text": "with Vitest",
+      "evidence": 9
+    }
+  ]
+}

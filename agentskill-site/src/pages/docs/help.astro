@@ -1,0 +1,55 @@
+---
+import DocsLayout from "@/layouts/DocsLayout.astro";
+import { helpPage } from "@/lib/docs";
+import { help, unreleased } from "@/lib/help";
+
+const commands = Object.entries(help.commands);
+const headings = commands.map(([name]) => ({ slug: name, text: name }));
+---
+
+<DocsLayout page={helpPage} headings={headings}>
+  <p>
+    {unreleased.length > 0 ? (
+      <>
+        This is the output of the program on <code>main</code>, which is newer than the release{" "}
+        <code>{help.version}</code>.
+      </>
+    ) : (
+      <>
+        This is the output of <code>{help.version}</code>.
+      </>
+    )}{" "}
+    The program you have installed prints its own with <code>agentskill --help</code>.
+  </p>
+
+  {unreleased.length > 0 && (
+    <p>
+      Not released yet:{" "}
+      {unreleased.map((name, index) => (
+        <>
+          {index > 0 && ", "}
+          <a href={`#${name}`}>
+            <code>{name}</code>
+          </a>
+        </>
+      ))}
+      .
+    </p>
+  )}
+
+  <div class="code">
+    <pre role="region" tabindex="0" aria-label="Help of agentskill"><code>{help.main}</code></pre>
+  </div>
+
+  {commands.map(([name, text]) => (
+    <>
+      <h2 id={name}>
+        <code>{name}</code>
+      </h2>
+      {unreleased.includes(name) && <p>Not released yet.</p>}
+      <div class="code">
+        <pre role="region" tabindex="0" aria-label={`Help of ${name}`}><code>{text}</code></pre>
+      </div>
+    </>
+  ))}
+</DocsLayout>

@@ -1,0 +1,582 @@
+{
+  "evidence": {
+    "agentskill_version": "2.1.0",
+    "analyzers": {
+      "config": {
+        "auxiliary": {
+          "json": {}
+        },
+        "typescript": {
+          "type_checker": {
+            "config_file": "tsconfig.json",
+            "name": "tsc",
+            "settings": {
+              "strict": true
+            }
+          }
+        }
+      },
+      "git": {
+        "error": "not a git repository",
+        "script": "git"
+      },
+      "graph": {
+        "auxiliary": {
+          "json": {
+            "boundary_violations": [],
+            "circular_dependencies": [],
+            "edges": [],
+            "modules": [
+              "package.json",
+              "tsconfig.json"
+            ],
+            "most_depended_on": [],
+            "parse_errors": []
+          }
+        },
+        "monorepo_boundaries": {
+          "cross_service_imports": [],
+          "detected": false,
+          "services": []
+        },
+        "typescript": {
+          "boundary_violations": [],
+          "circular_dependencies": [],
+          "edges": [
+            {
+              "from": "src/index.ts",
+              "line": 1,
+              "to": "src/user.ts"
+            },
+            {
+              "from": "src/user.test.ts",
+              "line": 1,
+              "to": "src/user.ts"
+            }
+          ],
+          "modules": [
+            "src/index.ts",
+            "src/user.test.ts",
+            "src/user.ts"
+          ],
+          "most_depended_on": [
+            {
+              "dependents": 2,
+              "module": "src/user.ts"
+            }
+          ],
+          "parse_errors": []
+        }
+      },
+      "measure": {
+        "auxiliary": {
+          "json": {
+            "blank_lines": {
+              "between_top_level_defs": {}
+            },
+            "indentation": {
+              "mixed_files": [],
+              "size": 2,
+              "tab_files": [],
+              "unit": "spaces"
+            },
+            "line_length": {
+              "max": 22,
+              "p50": 3,
+              "p75": 18,
+              "p95": 22,
+              "p99": 22
+            },
+            "trailing_newline": {
+              "absent": 0,
+              "present": 2
+            },
+            "trailing_whitespace": {
+              "files_with_trailing_ws": 0
+            }
+          }
+        },
+        "typescript": {
+          "blank_lines": {
+            "between_top_level_defs": {}
+          },
+          "indentation": {
+            "mixed_files": [],
+            "size": 2,
+            "tab_files": [],
+            "unit": "spaces"
+          },
+          "line_length": {
+            "max": 46,
+            "p50": 15,
+            "p75": 28,
+            "p95": 36,
+            "p99": 36
+          },
+          "trailing_newline": {
+            "absent": 0,
+            "present": 3
+          },
+          "trailing_whitespace": {
+            "files_with_trailing_ws": 0
+          }
+        }
+      },
+      "scan": {
+        "auxiliary": {
+          "read_order": [
+            "package.json",
+            "tsconfig.json"
+          ],
+          "summary": {
+            "avg_depth": 1,
+            "by_kind": {
+              "data": {
+                "file_count": 2,
+                "total_lines": 13
+              }
+            },
+            "by_language": {
+              "json": {
+                "file_count": 2,
+                "kind": "data",
+                "role": "auxiliary",
+                "total_lines": 13
+              }
+            },
+            "max_depth": 1,
+            "total_files": 2
+          },
+          "tree": [
+            {
+              "depth": 1,
+              "language": "json",
+              "language_kind": "data",
+              "language_role": "auxiliary",
+              "line_count": 8,
+              "path": "package.json",
+              "size_bytes": 95,
+              "type": "file"
+            },
+            {
+              "depth": 1,
+              "language": "json",
+              "language_kind": "data",
+              "language_role": "auxiliary",
+              "line_count": 5,
+              "path": "tsconfig.json",
+              "size_bytes": 50,
+              "type": "file"
+            }
+          ]
+        },
+        "read_order": [
+          "src/index.ts",
+          "src/user.ts",
+          "src/user.test.ts"
+        ],
+        "summary": {
+          "avg_depth": 2,
+          "by_kind": {
+            "programming": {
+              "file_count": 3,
+              "total_lines": 21
+            }
+          },
+          "by_language": {
+            "typescript": {
+              "file_count": 3,
+              "kind": "programming",
+              "role": "primary",
+              "total_lines": 21
+            }
+          },
+          "max_depth": 2,
+          "total_files": 3
+        },
+        "tree": [
+          {
+            "depth": 2,
+            "language": "typescript",
+            "language_kind": "programming",
+            "language_role": "primary",
+            "line_count": 5,
+            "path": "src/index.ts",
+            "size_bytes": 100,
+            "type": "file"
+          },
+          {
+            "depth": 2,
+            "language": "typescript",
+            "language_kind": "programming",
+            "language_role": "primary",
+            "line_count": 7,
+            "path": "src/user.test.ts",
+            "size_bytes": 146,
+            "type": "file"
+          },
+          {
+            "depth": 2,
+            "language": "typescript",
+            "language_kind": "programming",
+            "language_role": "primary",
+            "line_count": 9,
+            "path": "src/user.ts",
+            "size_bytes": 104,
+            "type": "file"
+          }
+        ]
+      },
+      "symbols": {
+        "auxiliary": {
+          "json": {
+            "classes": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "constants": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "files": {
+              "codebase_specific": [],
+              "patterns": {
+                "other": {
+                  "count": 2,
+                  "pct": 100
+                }
+              },
+              "total": 2
+            },
+            "functions": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "keys_or_elements": {
+              "codebase_specific": [],
+              "patterns": {
+                "camelCase": {
+                  "count": 2,
+                  "pct": 33.3
+                },
+                "other": {
+                  "count": 4,
+                  "pct": 66.7
+                }
+              },
+              "total": 6
+            },
+            "types": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            }
+          }
+        },
+        "typescript": {
+          "classes": {
+            "codebase_specific": [],
+            "patterns": {
+              "PascalCase": {
+                "count": 2,
+                "pct": 100
+              }
+            },
+            "total": 2
+          },
+          "constants": {
+            "codebase_specific": [],
+            "patterns": {},
+            "total": 0
+          },
+          "files": {
+            "codebase_specific": [],
+            "patterns": {
+              "other": {
+                "count": 3,
+                "pct": 100
+              }
+            },
+            "total": 3
+          },
+          "functions": {
+            "codebase_specific": [],
+            "patterns": {
+              "camelCase": {
+                "count": 1,
+                "pct": 100
+              }
+            },
+            "total": 1
+          },
+          "interfaces": {
+            "codebase_specific": [],
+            "patterns": {
+              "PascalCase": {
+                "count": 1,
+                "pct": 100
+              }
+            },
+            "total": 1
+          },
+          "types": {
+            "codebase_specific": [],
+            "patterns": {},
+            "total": 0
+          }
+        }
+      },
+      "tests": {
+        "auxiliary": {
+          "json": {
+            "coverage_shape": {
+              "mapped": [],
+              "test_files_without_source_match": [],
+              "untested_source_files": [
+                "package.json",
+                "tsconfig.json"
+              ]
+            },
+            "fixtures": {
+              "conftest_locations": [],
+              "fixture_names": [],
+              "uses_conftest": false
+            },
+            "framework": "unknown",
+            "naming": {
+              "class_pattern": null,
+              "file_pattern": null,
+              "function_pattern": null
+            },
+            "representative_test": null,
+            "run_command": "vitest",
+            "source_files": 2,
+            "structure": {
+              "location": "colocated",
+              "mirrors_source": false,
+              "test_dir": null
+            },
+            "test_files": 0
+          }
+        },
+        "typescript": {
+          "coverage_shape": {
+            "mapped": [
+              {
+                "source": "src/user.ts",
+                "test": "src/user.test.ts"
+              }
+            ],
+            "test_files_without_source_match": [],
+            "untested_source_files": [
+              "src/index.ts"
+            ]
+          },
+          "fixtures": {
+            "conftest_locations": [],
+            "fixture_names": [],
+            "uses_conftest": false
+          },
+          "framework": "vitest",
+          "naming": {
+            "class_pattern": null,
+            "file_pattern": "<module>.test.ts",
+            "function_pattern": null
+          },
+          "representative_test": "src/user.test.ts",
+          "run_command": "vitest",
+          "source_files": 2,
+          "structure": {
+            "location": "colocated",
+            "mirrors_source": false,
+            "test_dir": null
+          },
+          "test_files": 1
+        }
+      }
+    },
+    "budget": {
+      "follow_up_rounds": 2,
+      "input_tokens": 8000,
+      "mode": "standard",
+      "output_tokens": 1000
+    },
+    "facts": [
+      {
+        "category": "configuration",
+        "confidence": "verified",
+        "evidence": [],
+        "id": "configuration.signature",
+        "scope": "repository",
+        "value": {
+          "enabled": true,
+          "error": null,
+          "source": "default",
+          "valid": true
+        }
+      },
+      {
+        "category": "inventory",
+        "confidence": "verified",
+        "evidence": [
+          {
+            "path": "."
+          }
+        ],
+        "id": "inventory.roles",
+        "scope": "repository",
+        "value": {
+          "auxiliary": 1,
+          "configuration": 1,
+          "source": 2,
+          "test": 1
+        }
+      },
+      {
+        "category": "language",
+        "confidence": "verified",
+        "evidence": [
+          {
+            "path": "src/index.ts"
+          },
+          {
+            "path": "src/user.ts"
+          }
+        ],
+        "id": "language.typescript",
+        "scope": "repository",
+        "value": "typescript"
+      },
+      {
+        "category": "command",
+        "confidence": "verified",
+        "evidence": [
+          {
+            "path": "package.json"
+          }
+        ],
+        "id": "test.command.1",
+        "scope": "repository",
+        "value": "vitest"
+      },
+      {
+        "category": "testing",
+        "confidence": "strong",
+        "evidence": [
+          {
+            "path": "src/user.test.ts"
+          }
+        ],
+        "id": "test.representative.typescript",
+        "scope": "language:typescript",
+        "value": {
+          "framework": "vitest",
+          "representative_test": "src/user.test.ts",
+          "test_dir": null
+        }
+      },
+      {
+        "category": "tool",
+        "confidence": "verified",
+        "evidence": [
+          {
+            "path": "tsconfig.json"
+          }
+        ],
+        "id": "tool.typescript.type_checker",
+        "scope": "language:typescript",
+        "value": "tsc"
+      }
+    ],
+    "repository": {
+      "configuration": {
+        "error": null,
+        "signature": true,
+        "source": "default",
+        "valid": true
+      },
+      "dirty": false,
+      "revision": null,
+      "root": "/typescript"
+    },
+    "schema_version": 4,
+    "scope_evidence": [
+      {
+        "ancestors": [],
+        "excluded_siblings": [],
+        "fallback": ".",
+        "graph_files": [
+          "src/index.ts",
+          "src/user.test.ts",
+          "src/user.ts"
+        ],
+        "inherited_files": [],
+        "local_files": [
+          "package.json",
+          "src/index.ts",
+          "src/user.test.ts",
+          "src/user.ts",
+          "tsconfig.json"
+        ],
+        "parent": ".",
+        "path": "."
+      }
+    ],
+    "scopes": [
+      {
+        "files": {
+          "operational": null,
+          "reference": null
+        },
+        "markers": [],
+        "parent": ".",
+        "path": ".",
+        "resolution": {
+          "ancestors": [],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "candidate"
+      }
+    ]
+  },
+  "validation": {
+    "configuration": {
+      "configured_signature": true,
+      "error": null,
+      "mode": "auto",
+      "signature": true,
+      "source": "default",
+      "valid": true
+    },
+    "errors": [],
+    "files": {
+      "operational": "AGENTS.md",
+      "reference": null
+    },
+    "findings": [],
+    "scopes": [
+      {
+        "files": {
+          "operational": "AGENTS.md",
+          "reference": null
+        },
+        "markers": [],
+        "parent": ".",
+        "path": ".",
+        "resolution": {
+          "ancestors": [],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "managed"
+      }
+    ],
+    "valid": true,
+    "validated_scopes": [],
+    "warnings": []
+  }
+}

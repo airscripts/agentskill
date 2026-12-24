@@ -31,6 +31,22 @@ jobs:
     needs: build
     uses: ./.github/workflows/test.yml
 
+  # Off until the variable is set. Only main is published, and pull requests get no preview.
+  deploy:
+    name: Deploy
+    needs: [build, test]
+    if: vars.SITE_DEPLOY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy.yml
+
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    # A called workflow cannot raise what its caller grants, and the deployment status needs write.
+    permissions:
+      contents: read
+      deployments: write
+
   agentskill:
     name: Agentskill
     needs: test

@@ -31,7 +31,7 @@ language for analysis.
 In this repository, a commit scope identifies an owning submodule. Use the
 submodule name without the common `agentskill-` prefix: `core`, `analyzers`,
 `generation`, `cli`, `skill`, `docs`, `actions`, `tests`, `scripts`, `assets`,
-or `specs`. Route implementation, tests, and documentation changes to the
+`site`, or `specs`. Route implementation, tests, and documentation changes to the
 submodule that owns the behavior. Omit the scope for root-level or
 cross-submodule changes.
 
@@ -58,5 +58,26 @@ changes to `CHANGELOG.md`. Stable
 release tags must match `VERSION` and have a matching changelog heading;
 `X.Y.Z-rc.N` tags publish prereleases automatically.
 
+Some documents say that something is not released yet. When the entries of
+`[Unreleased]` move under a version, remove those notes, or the tests of the
+website fail:
+
+- `agentskill-docs/cli.md`: the note on the `version` command, above the table and
+  in it.
+- `agentskill-docs/validation.md`: the paragraph on the Actions of release 2.1.0,
+  under Check In CI.
+- `agentskill-actions/README.md`: the same paragraph.
+
+To run a release again for an older tag, use the workflow of that tag, since the
+one on `main` needs files that older tags do not have:
+
+```bash
+gh workflow run release.yml --ref 2.1.0 -f tag=2.1.0
+```
+
 Use `make build`, `make coverage`, `make security`, or `make workflows` for
 individual checks. Run `make fmt` to apply Rust formatting.
+
+The website in `agentskill-site/` shows the output of the program. After a change
+to the help, the evidence, or the version, run `cargo build` and then
+`pnpm capture` in that folder. See [its README](agentskill-site/README.md).

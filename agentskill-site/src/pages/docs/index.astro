@@ -1,0 +1,30 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { docsGroups, docsPath } from "@/lib/docs";
+---
+
+<BaseLayout
+  title="Docs"
+  description="Install Agentskill, use it from a coding agent, and look up its commands."
+  current="docs"
+>
+  <div class="wrap page-title">
+    <h1>Docs</h1>
+  </div>
+
+  <div class="wrap docs-index">
+    {docsGroups.map(({ name, pages }) => (
+      <section>
+        <h2>{name}</h2>
+        <ul>
+          {pages.map(({ description, slug, title }) => (
+            <li>
+              <a href={docsPath(slug)}>{title}</a>
+              <p>{description}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+  </div>
+</BaseLayout>

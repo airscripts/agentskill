@@ -1,0 +1,39 @@
+---
+import ExampleView from "@/components/ExampleView.astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { examples } from "@/lib/examples";
+import { sourceUrl } from "@/lib/repository";
+---
+
+<BaseLayout
+  title="Examples"
+  description="Small repositories, the evidence that Agentskill finds in them, and an AGENTS.md written from it."
+  current="examples"
+>
+  <div class="wrap page-title">
+    <h1>Examples</h1>
+    <p>
+      The repositories are test fixtures of Agentskill, and the evidence is what the program prints
+      for them. The documents were written for this page from the evidence shown, after the rules of
+      the skill, except the scoped one, which belongs to its repository.
+    </p>
+  </div>
+
+  {examples.map((example) => (
+    <section class="chapter wrap" aria-labelledby={example.slug}>
+      <div class="intro">
+        <h2 id={example.slug}>{example.title}</h2>
+        <p>{example.summary}</p>
+      </div>
+      <ExampleView example={example} level={3} />
+      <p class="after">
+        <a href={`/examples/${example.slug}.json`}>
+          All Evidence As JSON<span class="hidden-text">: {example.title}</span>
+        </a>
+        <a href={sourceUrl(example.fixture)}>
+          Fixture On GitHub<span class="hidden-text">: {example.title}</span>
+        </a>
+      </p>
+    </section>
+  ))}
+</BaseLayout>

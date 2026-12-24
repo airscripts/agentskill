@@ -1,0 +1,46 @@
+{
+  "name": "agentskill-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=11.15.0"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "capture": "node scripts/capture.mjs",
+    "capture:check": "node scripts/capture.mjs --check",
+    "icons": "node scripts/icons.mjs",
+    "check": "astro check",
+    "lint": "eslint . && astro check",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run src --reporter=default",
+    "test:integration": "vitest run tests --reporter=default",
+    "test:e2e": "playwright test",
+    "verify": "pnpm format:check && pnpm lint && pnpm test && pnpm build && pnpm test:integration && pnpm test:e2e"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.5.2",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "eslint-plugin-astro": "^3.2.3",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "prettier-plugin-astro": "^1.1.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

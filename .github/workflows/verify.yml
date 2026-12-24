@@ -92,3 +92,75 @@ jobs:
 
       - run: CARGO_BUILD_JOBS=4 cargo check --workspace --locked
         name: Check MSRV Compilation
+
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: agentskill-site
+
+    steps:
+      - uses: actions/checkout@v7
+        name: Checkout Code
+
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: pnpm/action-setup@v6
+        name: Install pnpm
+
+        with:
+          package_json_file: agentskill-site/package.json
+          run_install: false
+
+      - uses: actions/setup-node@v7
+        name: Install Node.js
+
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: agentskill-site/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+        name: Install Dependencies
+
+      - run: pnpm format:check
+        name: Check Formatting
+
+      - run: pnpm lint
+        name: Lint And Type Check
+
+  captures:
+    name: Site Captures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        name: Checkout Code
+
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@1.89
+        name: Install Rust Toolchain
+
+      - uses: Swatinem/rust-cache@v2
+        name: Cache Cargo
+
+      - run: CARGO_BUILD_JOBS=4 cargo build --locked --bin agentskill
+        name: Build Agentskill
+
+      - uses: actions/setup-node@v7
+        name: Install Node.js
+
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      # The site shows what the program prints, so both have to agree.
+      - run: node agentskill-site/scripts/capture.mjs --check
+        name: Compare The Site With The Program

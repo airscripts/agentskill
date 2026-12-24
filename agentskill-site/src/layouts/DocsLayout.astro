@@ -1,0 +1,61 @@
+---
+import DocsNavigation from "@/components/DocsNavigation.astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { docsPages, docsPath, type DocsPage } from "@/lib/docs";
+import { sourceUrl } from "@/lib/repository";
+
+interface Props {
+  page: DocsPage;
+  headings: { slug: string; text: string }[];
+}
+
+const { headings, page } = Astro.props;
+const position = docsPages.findIndex(({ slug }) => slug === page.slug);
+const previous = docsPages[position - 1];
+const next = docsPages[position + 1];
+---
+
+<BaseLayout title={page.title} description={page.description} current="docs">
+  <div class="wrap docs">
+    <DocsNavigation current={page.slug} />
+
+    <article>
+      <h1>{page.title}</h1>
+
+      {headings.length > 1 && (
+        <nav class="on-page" aria-label="On This Page">
+          <ul>
+            {headings.map(({ slug, text }) => (
+              <li>
+                <a href={`#${slug}`}>{text}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+
+      <div class="prose">
+        <slot />
+      </div>
+
+      <nav class="pager" aria-label="Previous And Next Page">
+        {previous && (
+          <a href={docsPath(previous.slug)} rel="prev">
+            <span>Previous</span>
+            <strong>{previous.title}</strong>
+          </a>
+        )}
+        {next && (
+          <a href={docsPath(next.slug)} rel="next">
+            <span>Next</span>
+            <strong>{next.title}</strong>
+          </a>
+        )}
+      </nav>
+
+      <p class="edit">
+        <a href={sourceUrl(page.file)}>Source Of This Page On GitHub</a>
+      </p>
+    </article>
+  </div>
+</BaseLayout>

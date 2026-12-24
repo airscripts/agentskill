@@ -35,17 +35,13 @@ compatibility; its published crate name is `agentskill-validation`.
 
 ## Evidence Flow
 
-```mermaid
-flowchart LR
-    repo[Target repository] --> walk[Bounded deterministic file walk]
-    walk --> analyzers[Seven analyzers]
-    analyzers --> raw[Stable analyzer JSON]
-    walk --> facts[Normalized facts]
-    raw --> facts
-    facts --> skill[LLM skill + source inspection]
-    skill --> docs[AGENTS.md and optional AGENTS.reference.md]
-    docs --> checks[validate and drift]
-```
+1. A bounded, deterministic walk collects the files of the target repository.
+2. Seven analyzers read them and return stable JSON.
+3. The evidence adapter turns the walk and the analyzer output into normalized
+   facts.
+4. The LLM skill reads the facts, inspects the source, and writes `AGENTS.md` and
+   optionally `AGENTS.reference.md`.
+5. `validate` and `drift` check the documents.
 
 The `analyze` command remains the broad raw analyzer contract. `evidence` is
 the synthesis contract and includes:
@@ -166,7 +162,7 @@ The skill owns `init`, `enrich`, `scope`, `update`, `audit`, and
 `operational` and `reference` are depth views of one understanding, not two
 independent generations.
 
-The root `AGENTS.md` is normally 500–1,000 tokens and has a hard warning or
+The root `AGENTS.md` is normally 500 to 1,000 tokens and has a hard warning or
 failure threshold at 1,500. It should contain mission/map, non-negotiables,
 conceptual don'ts, quick-start commands, change routing, architecture,
 implementation/testing rules, and a few high-value playbooks. Rules must be

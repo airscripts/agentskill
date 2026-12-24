@@ -1,0 +1,29 @@
+---
+import { links, siteName } from "@/lib/site";
+
+interface Props {
+  current?: "docs" | "examples";
+  home?: boolean;
+}
+
+const { current, home } = Astro.props;
+---
+
+<header class="site-header band">
+  <div class="wrap">
+    {!home && (
+      <a class="brand" href="/">
+        {siteName}
+      </a>
+    )}
+    <nav aria-label="Main">
+      <a href="/docs/" aria-current={current === "docs" ? "true" : undefined}>
+        Docs
+      </a>
+      <a href="/examples/" aria-current={current === "examples" ? "true" : undefined}>
+        Examples
+      </a>
+      <a href={links.repository}>GitHub</a>
+    </nav>
+  </div>
+</header>

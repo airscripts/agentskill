@@ -1,0 +1,65 @@
+---
+import type { Example } from "@/lib/examples";
+
+interface Props {
+  example: Example;
+  /** The level of the three headings in it. */
+  level: 3 | 4;
+}
+
+const { example, level } = Astro.props;
+const { document, evidence, files, slug, validation } = example;
+
+const Heading = `h${level}` as "h3" | "h4";
+const evidenceId = (number: number) => `${slug}-evidence-${number}`;
+const names = new Map(evidence.map(({ name, number }) => [number, name]));
+
+const problems = validation.errors.length + validation.warnings.length;
+const verdict = validation.valid && problems === 0 ? "Valid, no warnings" : "Not valid";
+---
+
+<div class="example">
+  <div class="example-source">
+    <div>
+      <Heading>The Repository</Heading>
+      <div class="files">
+        {files.map(({ content, path }) => (
+          <details>
+            <summary>{path}</summary>
+            <pre role="region" tabindex="0" aria-label={path}><code>{content.trim()}</code></pre>
+          </details>
+        ))}
+      </div>
+    </div>
+
+    <div>
+      <Heading>The Evidence</Heading>
+      <ol class="evidence">
+        {evidence.map(({ confidence, name, number, sources, value }) => (
+          <li id={evidenceId(number)} data-number={number}>
+            <span class="number" aria-hidden="true">
+              {number}
+            </span>
+            <div>
+              <p class="value">{value}</p>
+              <p class="fact">{name}</p>
+              <p class="source">{[confidence, ...sources].filter(Boolean).join(", ")}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </div>
+
+  <div class="example-document">
+    <Heading>{document.path === "AGENTS.md" ? "The Document" : "The Scoped Document"}</Heading>
+    <div class="sheet">
+      <p class="sheet-name">{document.path}</p>
+      <pre><code>{document.parts.map(({ evidence: number, text }) => number ? <span class="cited" data-number={number}><mark>{text}</mark><a href={`#${evidenceId(number)}`} aria-label={`Evidence ${number}: ${names.get(number)}`}>{number}</a></span> : text)}</code></pre>
+      <p class="sheet-result">
+        <code>agentskill validate</code>
+        <strong>{verdict}</strong>
+      </p>
+    </div>
+  </div>
+</div>

@@ -35,3 +35,51 @@ jobs:
 
       - run: target/x86_64-unknown-linux-gnu/release/agentskill evidence agentskill-skill/examples/python --pretty
         name: Test Evidence
+
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: agentskill-site
+
+    steps:
+      - uses: actions/checkout@v7
+        name: Checkout Code
+
+      - uses: pnpm/action-setup@v6
+        name: Install pnpm
+
+        with:
+          package_json_file: agentskill-site/package.json
+          run_install: false
+
+      - uses: actions/setup-node@v7
+        name: Install Node.js
+
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: agentskill-site/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+        name: Install Dependencies
+
+      - run: pnpm build
+        name: Build Static Site
+
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
+
+      # The deploy job publishes exactly what was built here. Pull requests are not deployed.
+      - if: vars.SITE_DEPLOY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        name: Upload Static Site
+
+        with:
+          name: site
+          path: agentskill-site/dist
+          retention-days: 7
+          if-no-files-found: error

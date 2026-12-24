@@ -1,0 +1,75 @@
+---
+import cover from "../../../agentskill-assets/agentskill.png?url&no-inline";
+
+import loraUrl from "@/assets/fonts/lora.woff2?url&no-inline";
+import SiteFooter from "@/components/SiteFooter.astro";
+import SiteHeader from "@/components/SiteHeader.astro";
+import { contentSecurityPolicy, siteName } from "@/lib/site";
+
+import "@/styles/global.css";
+
+interface Props {
+  title: string;
+  description: string;
+  /** The start page shows the wordmark itself, in full size. */
+  home?: boolean;
+  current?: "docs" | "examples";
+  indexed?: boolean;
+}
+
+const { current, description, home = false, indexed = true, title } = Astro.props;
+
+const fullTitle = home ? title : `${title} | ${siteName}`;
+const address = new URL(Astro.url.pathname, Astro.site).href;
+const coverAddress = new URL(cover, Astro.site).href;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    {import.meta.env.PROD && (
+      <meta http-equiv="Content-Security-Policy" content={contentSecurityPolicy} />
+    )}
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#000000" />
+    {indexed ? (
+      <>
+        <link rel="canonical" href={address} />
+        <meta property="og:url" content={address} />
+      </>
+    ) : (
+      <meta name="robots" content="noindex" />
+    )}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={siteName} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={coverAddress} />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="The wordmark of Agentskill, white on near black." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="64x64" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href={loraUrl} as="font" type="font/woff2" crossorigin />
+    <script is:inline src="/theme.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">
+      Skip To Content
+    </a>
+    <SiteHeader current={current} home={home} />
+    <main id="content" tabindex="-1">
+      <slot />
+    </main>
+    <SiteFooter />
+    <p class="hidden-text" role="status" data-status></p>
+    <script>
+      import "@/scripts/page";
+    </script>
+  </body>
+</html>

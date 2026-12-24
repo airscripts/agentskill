@@ -1,0 +1,21 @@
+---
+import DocsList from "@/components/DocsList.astro";
+
+interface Props {
+  current: string;
+}
+
+const { current } = Astro.props;
+---
+
+{/* Always only one of the two: a closed menu on small screens, a list on large ones. */}
+<details class="docs-menu">
+  <summary>All Docs</summary>
+  <nav aria-label="Docs">
+    <DocsList current={current} />
+  </nav>
+</details>
+
+<nav class="docs-list" aria-label="Docs">
+  <DocsList current={current} />
+</nav>
