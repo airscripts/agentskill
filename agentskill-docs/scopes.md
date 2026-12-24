@@ -28,8 +28,9 @@ the nearest one wins. Each scope reports its `parent`, its `ancestors`, and its
 `fallback`, which is the nearest managed scope above it.
 
 Keep a shared rule in the highest scope it holds for, and do not repeat it below.
-[`validate`](./validation.md) reports a rule that is repeated word for word, and a
-rule that starts with `never` where the inherited one starts with `always`.
+[`validate`](./validation.md) compares each document with the nearest managed one
+above it. It reports a rule that is repeated word for word, and a rule that starts
+with `never` where the other one starts with `always`.
 
 ## Scope Metadata
 
@@ -44,6 +45,9 @@ A nested document declares its place:
 ```
 
 It has a `## Free Region` of its own for your instructions.
+
+`Path: .` in a nested document says that its folder is a repository of its own.
+The whole folder is then left out of the list of scopes, and the checks skip it.
 
 ## Work On One Scope
 
@@ -65,4 +69,5 @@ A folder that does not exist or lies outside the repository is an error. A
 selected project folder without an `AGENTS.md` is only a note.
 
 For each scope, `evidence` lists its own files, the files it inherits from, the
-files connected by imports, and the sibling files that it leaves out.
+files connected by imports, and the sibling files that it leaves out, of which it
+names at most 32.

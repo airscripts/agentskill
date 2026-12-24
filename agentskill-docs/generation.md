@@ -58,12 +58,14 @@ Select one with `--budget` on [`evidence`](./cli.md#evidence-workflow):
 | `standard` | 8,000 tokens | 1,000 tokens | 2 |
 | `deep` | 16,000 tokens | 2,000 tokens | 4 |
 
-`standard` is the default. `compact` suits local models: it keeps operational
-facts of high confidence and drops raw analyzer detail first. `deep` allows
-broader reference loading.
+`standard` is the default, and `compact` suits local models. The program prints
+the numbers of the mode as `budget`, but it does not count tokens: the agent
+harness has to keep to them.
 
-The program limits the evidence itself. The agent harness enforces the token and
-round limits, since the program does not count tokens for the model.
+In the evidence itself, only `compact` makes a difference. It cuts every list in
+the output of the analyzers to 32 entries, and the suggested read order to 16. It
+keeps every fact, the inferred ones too. `standard` and `deep` give the same
+evidence.
 
 ## Signature
 

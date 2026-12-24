@@ -51,8 +51,8 @@ first.
 
 ## How To Read A Fact
 
-Every fact has an identifier, a scope, a confidence, and the files that it comes
-from:
+Every fact has an identifier, a scope, and a confidence. Most name the files that
+they come from:
 
 ```json
 {
@@ -67,6 +67,9 @@ from:
 
 A `verified` or `strong` fact can become a rule. An `inferred` or `uncertain` one
 needs a look at the code, or an answer from a maintainer, first.
+
+The list `evidence` is empty when no file says so, as for a test command that is
+only inferred, or for `configuration.signature` without an `agentskill.toml`.
 
 ## Keep Your Own Instructions
 

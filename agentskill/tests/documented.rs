@@ -295,6 +295,13 @@ fn nested_documents_are_checked_as_documented() {
         repeated,
     );
 
+    assert_findings(
+        "must against never",
+        &files("## Rules\n\n- Must use tabs.", nested("- Never use tabs.")),
+        conflict,
+        conflict,
+    );
+
     let candidate = &["info missing_scoped_document"];
 
     assert_findings(
@@ -361,4 +368,109 @@ fn a_selected_scope_keeps_the_facts_and_the_root() {
         run(folder.path(), &["validate", "--scope", "../gone"]),
         (1, Value::Null)
     );
+}
+
+#[test]
+fn rules_are_compared_with_the_nearest_managed_document_only() {
+    let folder = repository(&[
+        ("AGENTS.md", document("## Rules\n\n- Always use tabs.")),
+        (API, nested("Text.")),
+        (
+            "packages/api/deep/AGENTS.md",
+            nested("- Never use tabs.")
+                .replace("Path: packages/api", "Path: packages/api/deep")
+                .replace("Parent: .", "Parent: packages/api"),
+        ),
+    ]);
+
+    assert!(findings(&run(folder.path(), &["validate"]).1).is_empty());
+}
+
+#[test]
+fn a_nested_repository_hides_its_folder() {
+    let folder = repository(&[
+        ("AGENTS.md", document("Text.")),
+        (
+            "fixture/AGENTS.md",
+            nested("`src/gone.rs`").replace("Path: packages/api", "Path: ."),
+        ),
+        ("fixture/deep/package.json", "{}\n".to_string()),
+    ]);
+
+    let (_, scopes) = run(folder.path(), &["scopes"]);
+
+    assert_eq!(scopes["scopes"].as_array().unwrap().len(), 1);
+    assert!(findings(&run(folder.path(), &["validate"]).1).is_empty());
+}
+
+#[test]
+fn an_unreadable_configuration_is_an_error() {
+    let folder = repository(&[
+        ("AGENTS.md", document("Text.")),
+        ("agentskill.toml", "signature = 3\n".to_string()),
+    ]);
+
+    let (status, report) = run(folder.path(), &["validate"]);
+
+    assert_eq!(status, 1);
+    assert_eq!(findings(&report), ["error invalid_configuration"]);
+}
+
+#[test]
+fn only_the_compact_budget_changes_the_evidence() {
+    let mut files = vec![
+        ("AGENTS.md".to_string(), document("Text.")),
+        ("packages/api/package.json".to_string(), "{}\n".to_string()),
+    ];
+
+    for number in 0..40 {
+        files.push((
+            format!("src/part_{number}.rs"),
+            "pub fn run() {}\n".to_string(),
+        ));
+    }
+
+    files.push((
+        "tests/run_test.rs".to_string(),
+        "#[test]\nfn runs() {}\n".to_string(),
+    ));
+
+    let files = files
+        .iter()
+        .map(|(path, content)| (path.as_str(), content.clone()))
+        .collect::<Vec<_>>();
+
+    let folder = repository(&files);
+    let evidence = |mode| run(folder.path(), &["evidence", "--budget", mode]).1;
+    let (compact, standard, deep) = (evidence("compact"), evidence("standard"), evidence("deep"));
+
+    assert_eq!(standard["analyzers"], deep["analyzers"]);
+    assert_eq!(standard["facts"], deep["facts"]);
+    assert_eq!(standard["facts"], compact["facts"]);
+
+    let inferred = |fact: &Value| fact["confidence"] == "inferred";
+    let without_files = |fact: &Value| fact["evidence"].as_array().unwrap().is_empty();
+    let facts = compact["facts"].as_array().unwrap();
+
+    assert!(
+        facts
+            .iter()
+            .any(|fact| inferred(fact) && without_files(fact))
+    );
+    assert!(
+        facts
+            .iter()
+            .any(|fact| fact["id"] == "configuration.signature" && without_files(fact))
+    );
+
+    let length = |report: &Value, key| report["analyzers"]["scan"][key].as_array().unwrap().len();
+
+    assert!(length(&standard, "tree") > 32);
+    assert_eq!(length(&compact, "tree"), 32);
+    assert_eq!(length(&compact, "read_order"), 16);
+
+    let (_, scoped) = run(folder.path(), &["evidence", "--scope", "packages/api"]);
+    let siblings = &scoped["scope_evidence"][0]["excluded_siblings"];
+
+    assert_eq!(siblings.as_array().unwrap().len(), 32);
 }

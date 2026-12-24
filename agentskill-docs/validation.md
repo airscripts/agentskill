@@ -23,6 +23,7 @@ agentskill drift <repo> --pretty
 | Check | `validate` | `drift` |
 | --- | --- | --- |
 | The root has an `AGENTS.md`. | Error | Stops |
+| `agentskill.toml`, if there is one, can be read. | Error | Stops |
 | Each heading occurs once, and `AGENTS.md` has one `## Free Region`. | Error | No |
 | `AGENTS.md` has at most 1,500 tokens. | Error | No |
 | `AGENTS.md` has at most 1,000 tokens. | Warning | No |
@@ -56,15 +57,18 @@ Nested documents have checks of their own:
 - **Links:** paths are read only from code, so a Markdown link to a missing file
   passes. In code, every word with a `/` counts as a path, and every word that
   ends in `.rs`, `.toml`, `.yml`, `.yaml`, or `.md`. A pattern such as `src/*.rs`
-  is therefore reported as missing.
+  is therefore reported as missing. Addresses with `http://` or `https://` are no
+  paths. A path starts at the folder of the document, in nested documents too.
 - **Commands in code blocks:** a block that names its language, such as `bash`, is
   not searched for commands. Write a command as inline code to have it checked.
 - **Other commands:** `npm`, `pytest`, and all others pass. `make` needs the target
   in the `Makefile`. `cargo`, `agentskill`, and `agsk` only need a `Cargo.toml` in
   the folder of the document.
-- **Contradictions in other words:** two rules contradict each other only when they
-  are the same after `always` and `never`, `must` and `must not`, or `do` and
-  `do not` at their start.
+- **Contradictions in other words:** two rules contradict each other only when one
+  starts with `always`, `must`, or `do`, the other with `never`, `must not`, or
+  `do not`, and the rest is the same.
+- **Rules further up:** a nested document is compared only with the nearest managed
+  document above it, not with those above that one.
 - **Nested documents without `## Scope`:** nothing else in them is checked.
 
 ## Scopes And Signatures
