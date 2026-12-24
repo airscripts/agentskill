@@ -1,0 +1,6 @@
+/target/
+/.cargo/
+dist/
+build/
+.agentskill/
+.DS_Store
