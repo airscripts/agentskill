@@ -224,9 +224,7 @@ fn a_pointer_to_the_repository_of_somebody_else_is_not_followed() {
     fs::write(by_common_folder.path().join(".git/commondir"), common).unwrap();
 
     for directory in [by_file.path(), by_link.path(), by_common_folder.path()] {
-        let history = agentskill_analyzers::run_one("git", directory.to_str().unwrap(), None);
-
-        assert_eq!(history["error"], "not a git repository");
+        assert_eq!(history(directory)["error"], "not a git repository");
         assert!(evidence(directory)["repository"]["revision"].is_null());
     }
 }
@@ -287,4 +285,126 @@ fn a_makefile_that_is_a_pipe_or_a_link_outside_is_not_read() {
 
         assert!(!output.to_string().contains("outside-command"));
     }
+}
+
+fn history(directory: &Path) -> Value {
+    agentskill_analyzers::run_one("git", directory.to_str().unwrap(), None)
+}
+
+#[test]
+fn a_borrowed_object_store_is_not_read() {
+    let other = committed_repository();
+    let other_git = other.path().join(".git");
+
+    let by_linked_store = tempdir().unwrap();
+    let git_dir = by_linked_store.path().join(".git");
+
+    fs::create_dir(&git_dir).unwrap();
+    fs::write(git_dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    symlink(other_git.join("refs"), git_dir.join("refs")).unwrap();
+    symlink(other_git.join("objects"), git_dir.join("objects")).unwrap();
+
+    let by_alternate = committed_repository();
+    let alternate = format!("{}\n", other_git.join("objects").display());
+
+    fs::write(
+        by_alternate.path().join(".git/objects/info/alternates"),
+        alternate,
+    )
+    .unwrap();
+
+    let by_linked_folder = committed_repository();
+    let planted = by_linked_folder.path().join(".git/objects/zz");
+    symlink(other_git.join("objects/info"), planted).unwrap();
+
+    for directory in [
+        by_linked_store.path(),
+        by_alternate.path(),
+        by_linked_folder.path(),
+    ] {
+        assert_eq!(history(directory)["error"], "not a git repository");
+        assert!(evidence(directory)["repository"]["revision"].is_null());
+    }
+}
+
+#[test]
+fn a_worktree_pointer_with_a_borrowed_common_folder_is_not_followed() {
+    let other = committed_repository();
+    let archive = tempdir().unwrap();
+    let scanned = archive.path().join("a");
+    let planted = archive.path().join("b/g");
+
+    fs::create_dir_all(&scanned).unwrap();
+    fs::create_dir_all(&planted).unwrap();
+
+    fs::write(scanned.join(".git"), "gitdir: ../b/g\n").unwrap();
+    fs::write(planted.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+
+    fs::write(
+        planted.join("gitdir"),
+        format!("{}\n", scanned.join(".git").display()),
+    )
+    .unwrap();
+
+    fs::write(
+        planted.join("commondir"),
+        format!("{}\n", other.path().join(".git").display()),
+    )
+    .unwrap();
+
+    assert_eq!(history(&scanned)["error"], "not a git repository");
+}
+
+#[test]
+fn a_content_filter_with_a_name_that_is_not_text_is_not_run() {
+    use std::io::Write;
+
+    let directory = committed_repository();
+    let marker = directory.path().join("filter-ran");
+
+    let mut config = fs::OpenOptions::new()
+        .append(true)
+        .open(directory.path().join(".git/config"))
+        .unwrap();
+
+    config
+        .write_all(b"[filter \"x\xffy\"]\n\tclean = touch ")
+        .unwrap();
+    config
+        .write_all(marker.to_str().unwrap().as_bytes())
+        .unwrap();
+    config.write_all(b"; cat\n").unwrap();
+
+    fs::write(
+        directory.path().join(".git/info/attributes"),
+        b"* filter=x\xffy\n",
+    )
+    .unwrap();
+
+    fs::write(directory.path().join("main.py"), "print('two')\n").unwrap();
+
+    evidence(directory.path());
+
+    assert!(!marker.exists());
+}
+
+#[test]
+fn a_worktree_with_a_relative_pointer_keeps_its_repository() {
+    let directory = committed_repository();
+    let worktrees = tempdir().unwrap();
+    let linked = worktrees.path().join("linked");
+
+    git(
+        directory.path(),
+        &[
+            "-c",
+            "worktree.useRelativePaths=true",
+            "worktree",
+            "add",
+            "--quiet",
+            linked.to_str().unwrap(),
+        ],
+    );
+
+    assert!(evidence(&linked)["repository"]["revision"].is_string());
 }

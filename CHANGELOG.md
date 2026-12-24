@@ -20,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Linux binaries run on glibc 2.28 and newer, such as Debian 10 and Ubuntu
   20.04, instead of needing glibc 2.39.
 
+### Changed
+
+- Git evidence (`revision`, `dirty`, and the `git` analyzer) needs Git 2.31 or newer, and a
+  repository that keeps its Git folder or its objects elsewhere reports none: a clone made
+  with `--separate-git-dir`, `--reference`, or `--shared`, a `.git` that is a link, and a
+  bare repository. Linked worktrees and submodules still work.
+- `dirty` no longer counts changes inside a submodule, only a moved commit. With a content
+  filter that the repository itself defines, such as git-crypt, a file can count as changed
+  until the next `git status` of the user.
+
 ### Fixed
 
 - Fixed the `drift` and `validate` Actions, which could not install a release
@@ -34,9 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Git commands that run inside a scanned repository no longer start the programs that the
   repository's own Git configuration names (file system monitor, content filters, signature
   checker, remote transports). A folder shaped like a bare repository is not taken for one,
-  a pointer to the Git folder of another repository is not followed, and a Git command
-  that does not end is stopped after a minute. `dirty` no longer counts changes inside a
-  submodule, only a moved commit.
+  a pointer to the Git folder or the objects of another repository is not followed, and a
+  Git command that does not end is stopped after a minute.
 - Files read by name, such as `agentskill.toml`, formatter and linter settings, `Makefile`,
   and the `AGENTS.md` documents, must be regular files inside the repository and are read up
   to a size limit. A link that leads outside is ignored, or reported as invalid for

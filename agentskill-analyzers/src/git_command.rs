@@ -57,7 +57,8 @@ pub fn git_output(root: &Path, arguments: &[&str]) -> Result<Vec<u8>, GitFailure
 ///
 /// Comparing a file with the index runs the content filter that the attributes of the
 /// repository pick for it, so the filters that the repository itself defines are disarmed
-/// first. Filters from the user's own configuration, such as Git LFS, stay.
+/// first. Filters from the user's own configuration, such as Git LFS, stay. When the
+/// filters cannot be listed, nothing is compared and the tree counts as clean.
 ///
 /// A submodule counts when its commit moved, which Git reads from the submodule's `HEAD`.
 /// Changes inside it would need Git to run there, under the submodule's own configuration.
@@ -66,8 +67,12 @@ pub fn is_dirty(root: &Path) -> bool {
         return false;
     }
 
+    let Some(filters) = repository_filters(root) else {
+        return false;
+    };
+
     let mut command = git(root);
-    disarm_filters(&mut command, &repository_filters(root));
+    disarm_filters(&mut command, &filters);
     command.args(["status", "--porcelain", "--ignore-submodules=dirty"]);
 
     run(command).is_ok_and(|output| !output.is_empty())
@@ -89,7 +94,15 @@ fn git(root: &Path) -> Command {
     command
 }
 
-fn run(mut command: Command) -> Result<Vec<u8>, GitFailure> {
+fn run(command: Command) -> Result<Vec<u8>, GitFailure> {
+    match run_with_status(command)? {
+        (true, output) => Ok(output),
+        (false, _) => Err(GitFailure::NoRepository),
+    }
+}
+
+/// Whether the command succeeded, and what it printed either way.
+fn run_with_status(mut command: Command) -> Result<(bool, Vec<u8>), GitFailure> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -118,7 +131,7 @@ fn run(mut command: Command) -> Result<Vec<u8>, GitFailure> {
                 let _ = child.kill();
                 let _ = child.wait();
 
-                break false;
+                return Err(GitFailure::NoRepository);
             }
         }
     };
@@ -127,19 +140,17 @@ fn run(mut command: Command) -> Result<Vec<u8>, GitFailure> {
         .and_then(|reader| reader.join().ok())
         .unwrap_or_default();
 
-    if succeeded {
-        Ok(output)
-    } else {
-        Err(GitFailure::NoRepository)
-    }
+    Ok((succeeded, output))
 }
 
 /// Refuses a repository that the scanned folder only points at.
 ///
-/// A `.git` file, a link, or a `commondir` file can name the Git folder of any other
-/// repository on the machine, whose history would then be reported as this one's.
+/// A `.git` file, a link, a `commondir` file, or a borrowed object store can name the Git
+/// folder of any other repository on the machine, whose history would then be reported as
+/// this one's.
 fn require_own_repository(root: &Path) -> Result<(), GitFailure> {
     let mut command = git(root);
+
     command.args([
         "rev-parse",
         "--path-format=absolute",
@@ -159,7 +170,7 @@ fn require_own_repository(root: &Path) -> Result<(), GitFailure> {
         return Err(GitFailure::NoRepository);
     };
 
-    if is_own_repository(&root, &git_dir, &common_dir) {
+    if is_own_repository(&root, &git_dir, &common_dir) && has_own_objects(&common_dir) {
         Ok(())
     } else {
         Err(GitFailure::NoRepository)
@@ -169,46 +180,56 @@ fn require_own_repository(root: &Path) -> Result<(), GitFailure> {
 fn is_own_repository(root: &Path, git_dir: &Path, common_dir: &Path) -> bool {
     let marker = root.join(".git");
 
-    // Nothing here names a Git folder, so Git found the repository of an enclosing
-    // folder, which the scanned folder has no say in.
+    // Nothing here names a Git folder, so Git found the repository of an enclosing folder.
     if marker.symlink_metadata().is_err() {
         return true;
     }
 
-    if git_dir.starts_with(root) {
-        return common_dir.starts_with(root);
+    if git_dir == marker {
+        return common_dir == marker;
     }
 
     // A linked worktree and a submodule keep their Git folder elsewhere on purpose. That
-    // folder then names this one in return, in a place the scanned folder cannot write.
-    names_worktree(git_dir, &marker) || names_submodule(root, git_dir)
+    // folder then names this one in return.
+    names_worktree(git_dir, common_dir, &marker) || names_submodule(root, git_dir, common_dir)
 }
 
-fn names_worktree(git_dir: &Path, marker: &Path) -> bool {
+fn names_worktree(git_dir: &Path, common_dir: &Path, marker: &Path) -> bool {
+    if !git_dir.starts_with(common_dir.join("worktrees")) {
+        return false;
+    }
+
     let Ok(pointer) = std::fs::read_to_string(git_dir.join("gitdir")) else {
         return false;
     };
 
-    same_place(Path::new(pointer.trim()), marker)
+    same_place(&git_dir.join(pointer.trim()), marker)
 }
 
-fn names_submodule(root: &Path, git_dir: &Path) -> bool {
-    let mut command = git(root);
-
-    command
-        .args(["config", "--file"])
-        .arg(git_dir.join("config"))
-        .args(["--get", "core.worktree"]);
-
-    let Ok(output) = run(command) else {
+fn names_submodule(root: &Path, git_dir: &Path, common_dir: &Path) -> bool {
+    if git_dir != common_dir {
         return false;
-    };
+    }
 
-    let worktree = String::from_utf8_lossy(&output);
+    // A sparse checkout moves the setting to the second file.
+    ["config", "config.worktree"].iter().any(|name| {
+        let mut command = git(root);
 
-    same_place(&git_dir.join(worktree.trim()), root)
+        command
+            .args(["config", "--file"])
+            .arg(git_dir.join(name))
+            .args(["--get", "core.worktree"]);
+
+        run(command).is_ok_and(|output| {
+            let worktree = String::from_utf8_lossy(&output);
+
+            same_place(&git_dir.join(worktree.trim()), root)
+        })
+    })
 }
 
+// A relative path is joined to a folder before it comes here; an absolute one replaces
+// that folder in the join.
 fn same_place(left: &Path, right: &Path) -> bool {
     match (left.canonicalize(), right.canonicalize()) {
         (Ok(left), Ok(right)) => left == right,
@@ -216,10 +237,43 @@ fn same_place(left: &Path, right: &Path) -> bool {
     }
 }
 
+/// Whether the objects of a repository are its own.
+///
+/// History is read from the object store. One that is a link, holds links, or lists the
+/// store of another repository as an alternate would show that repository's history.
+fn has_own_objects(common_dir: &Path) -> bool {
+    let objects = common_dir.join("objects");
+
+    if objects.join("info/alternates").symlink_metadata().is_ok() {
+        return false;
+    }
+
+    is_folder_without_links(&objects) && is_folder_without_links(&objects.join("pack"))
+}
+
+fn is_folder_without_links(folder: &Path) -> bool {
+    let is_real_folder = folder
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_dir());
+
+    let Ok(entries) = folder.read_dir() else {
+        return false;
+    };
+
+    is_real_folder
+        && entries
+            .flatten()
+            .all(|entry| entry.file_type().is_ok_and(|kind| !kind.is_symlink()))
+}
+
 // Through the environment and not `-c`, which cuts a setting at its first equals sign and
-// so misses a filter whose name holds one.
+// so misses a filter whose name holds one. Settings that the user passes the same way keep
+// their numbers, and these follow them.
 fn disarm_filters(command: &mut Command, filters: &BTreeSet<String>) {
-    let mut count = 0;
+    let mut count = std::env::var("GIT_CONFIG_COUNT")
+        .ok()
+        .and_then(|count| count.parse::<usize>().ok())
+        .unwrap_or(0);
 
     for filter in filters {
         for (setting, value) in DISARMED_FILTER {
@@ -237,7 +291,9 @@ fn disarm_filters(command: &mut Command, filters: &BTreeSet<String>) {
     command.env("GIT_CONFIG_COUNT", count.to_string());
 }
 
-fn repository_filters(root: &Path) -> BTreeSet<String> {
+/// The filters that the repository defines, or nothing when they cannot be told for sure:
+/// the listing failed, or a name is not text and could not be passed back to Git intact.
+fn repository_filters(root: &Path) -> Option<BTreeSet<String>> {
     let mut command = git(root);
 
     command
@@ -250,9 +306,17 @@ fn repository_filters(root: &Path) -> BTreeSet<String> {
         ])
         .arg(FILTER_SETTINGS);
 
-    let listing = run(command).unwrap_or_default();
+    let listing = match run_with_status(command) {
+        Ok((true, listing)) => listing,
 
-    filters_of_repository(&String::from_utf8_lossy(&listing))
+        // Git ends with a failure of its own when no setting matches.
+        Ok((false, listing)) if listing.is_empty() => listing,
+        _ => return None,
+    };
+
+    let listing = String::from_utf8(listing).ok()?;
+
+    Some(filters_of_repository(&listing))
 }
 
 /// The filters in a listing of scope and setting, each ended by a zero byte.
