@@ -20,6 +20,11 @@ agentskill drift <repo> --pretty
 
 ## What They Check
 
+`validate` checks everything. `drift` leaves out what only a change of the
+document itself can make wrong, such as its headings, and compares the reference
+with the program and the commit. Everything else is one check with the same result
+in both, for the root and for nested documents:
+
 | Check | `validate` | `drift` |
 | --- | --- | --- |
 | The root has an `AGENTS.md`. | Error | Stops |
@@ -28,17 +33,17 @@ agentskill drift <repo> --pretty
 | `AGENTS.md` has at most 1,500 tokens. | Error | No |
 | `AGENTS.md` has at most 1,000 tokens. | Warning | No |
 | The file ends with a newline. | Warning | No |
-| `AGENTS.md` names its `AGENTS.reference.md`, and the file exists. | Error | No |
-| Paths in code exist. | Error | Error, in the root only |
+| `AGENTS.md` names the `AGENTS.reference.md` beside it. | Error | No |
+| The `AGENTS.reference.md` that `AGENTS.md` names exists. | Error | Error |
+| [Paths and links](#paths-and-links) lead to a file or folder. | Error | Error |
+| [Facts](#facts) are in the evidence. | Error | Error |
+| Those facts are not merely inferred or uncertain. | Warning | Warning |
+| [`make` and `cargo` commands](#commands) have support. | Warning | Warning |
 | The signature is there, or absent where it is turned off. | Error | Error |
-| Facts that the document names are in the evidence. | Error, only beside a reference | Error |
-| Those facts are not merely inferred or uncertain. | Warning, only beside a reference | Warning |
-| `make`, `cargo`, and `agentskill` commands have support. | Warning, in nested documents only beside a reference | Warning |
-| The reference has `## Provenance And Decisions` with every field. | Error | Error, in the root only |
+| The reference has `## Provenance And Decisions` with every field. | Error | Error |
 | The reference comes from this version of Agentskill. | No | Warning |
 | The reference comes from this commit. | No | Note |
 
-"Beside a reference" means that the same folder has an `AGENTS.reference.md`.
 Tokens are estimated from the number of words. A new commit alone is only a note,
 since most commits do not change guidance.
 
@@ -46,24 +51,76 @@ Nested documents have checks of their own:
 
 | Check | `validate` | `drift` |
 | --- | --- | --- |
-| The `## Scope` section names the right path, parent, and inheritance. | Error | No |
+| The `## Scope` section names the right path, parent, and inheritance. | Error | Error |
 | There is a `## Scope` section. | Warning | Warning |
 | No rule contradicts an inherited one. | Warning | Warning |
 | No rule repeats an inherited one. | Note | Note |
 | A project folder has guidance. | Note | Note |
 
+## Paths And Links
+
+The target of a Markdown link or image is a path, unless it is an address, a part
+of the page, or one word without a dot or slash. With a leading `/` it also needs
+an ending, since `/docs/` can be a page of a website. It starts at the folder of the
+document, or at the root of the repository after a leading `/`.
+
+Text between backticks is a path when it is one word, and one of these holds:
+
+- It ends like a common kind of file, and starts with a folder that exists, or with
+  `.github`, `app`, `crates`, `docs`, `examples`, `lib`, `packages`, `scripts`, `src`,
+  `test`, or `tests`: `src/lib.rs`. A line number can follow, as in `src/lib.rs:12`.
+- It starts with a folder that exists and ends with a slash or a pattern:
+  `src/parser/`, `src/*`.
+
+Such a path is right when it exists from the folder of the document or from the
+root, or when a file or folder somewhere in the repository ends with it. So
+`src/lib.rs` can be the one of a package. A pattern with `*`, `**`, `?`, `[ab]`, or
+`{a,b}` is right when it matches at least one file or folder.
+
+In doubt there is no finding. These are never reported:
+
+- Files that Git ignores, and everything in folders that tools fill, such as
+  `target`, `dist`, and `node_modules`.
+- Paths that leave the repository, or start with `/` or `~` between backticks.
+- Words with `@`, `$`, `<`, or another sign that a path seldom has, such as
+  `@scope/pkg`, and placeholders such as `docs/YYYY-MM-DD.md`, `docs/vX.Y.Z.md`, and
+  `path/to/file.rs`.
+- Paths in other folders that do not exist, such as `data/users.json`, `owner/name.js`,
+  and `example.com/file.md`. A program can write the first one somewhere else.
+- Names without a folder between backticks, such as `config.toml`, for the same
+  reason.
+
+## Commands
+
+A command is checked between backticks in the text and in blocks marked `bash` or
+`sh`, when it consists of plain words only. One with a variable, a quote, a pipe, or
+`&&` is not checked. A block is read until its first `cd` or `<<`.
+
+- `make` needs its targets, as rules, files, or phony targets, in the Makefile
+  beside the document or at the root. There is no finding for a command with an
+  option, for a Makefile that includes others or takes targets from variables or
+  patterns, or where a tool such as CMake makes the Makefile.
+- `cargo` needs a `Cargo.toml` anywhere in the repository, except for commands such
+  as `cargo install`.
+- All other commands pass.
+
+## Facts
+
+Text between backticks is a fact when it is written like an identifier in the
+evidence: `architecture.monorepo_boundaries`, `configuration.signature`,
+`language.rust` with a supported language, `test.command.1`,
+`test.representative.rust`, or `tool.rust.linter`. In a repository with a
+`pyproject.toml`, `tool.<name>.<name>` is a fact only when it ends in `formatter`,
+`linter`, or `type_checker`, because its tables look the same.
+
 ## What They Do Not Notice
 
-- **Links:** paths are read only from code, so a Markdown link to a missing file
-  passes. In code, every word with a `/` counts as a path, and every word that
-  ends in `.rs`, `.toml`, `.yml`, `.yaml`, or `.md`. A pattern such as `src/*.rs`
-  is therefore reported as missing. Addresses with `http://` or `https://` are no
-  paths. A path starts at the folder of the document, in nested documents too.
-- **Commands in code blocks:** a block that names its language, such as `bash`, is
-  not searched for commands. Write a command as inline code to have it checked.
-- **Other commands:** `npm`, `pytest`, and all others pass. `make` needs the target
-  in the `Makefile`. `cargo`, `agentskill`, and `agsk` only need a `Cargo.toml` in
-  the folder of the document.
+- **Paths in commands and blocks:** `cat src/gone.rs` passes, and so does a missing
+  file in a drawing of the folders. Many such words are results of a command or
+  examples.
+- **Paths without an ending:** `src/gone` passes, since it can be a branch or plain
+  text.
+- **Files that moved:** `src/lib.rs` passes while another package has one.
 - **Contradictions in other words:** two rules contradict each other only when one
   starts with `always`, `must`, or `do`, the other with `never`, `must not`, or
   `do not`, and the rest is the same.

@@ -139,8 +139,9 @@ valid local references and provenance, end cleanly, and keep the operational
 file within its budget. It also reports unsupported facts, low-confidence facts,
 and commands without repository support when those checks are possible from
 static files. `drift` reruns evidence, captures the current version and
-repository revision, and reports broken paths and stale versions in both
-documents. A version mismatch means the guidance needs refreshing; a revision
+repository revision, and reports broken paths and stale versions in every
+document. Both share one function for what can go out of date, so they cannot
+disagree. A version mismatch means the guidance needs refreshing; a revision
 mismatch is informational because repository commits do not necessarily change
 guidance. Both operations are read-only. `drift` is advisory and returns
 success when analysis completes,

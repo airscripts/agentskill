@@ -150,20 +150,14 @@ fn root_documents_are_checked_as_documented() {
     let missing = &["error missing_path"];
 
     assert_findings("path", &root("`src/gone.txt`"), missing, missing);
-    assert_findings(
-        "path in a block",
-        &root("```bash\ncat src/gone\n```"),
-        missing,
-        missing,
-    );
     assert_findings("pattern", &root("`src/*.rs`"), missing, missing);
-    assert_findings("name with an ending", &root("`gone.yml`"), missing, missing);
-    assert_findings("name with another ending", &root("`gone.py`"), &[], &[]);
-    assert_findings("link", &root("[text](src/gone.rs)"), &[], &[]);
+    assert_findings("name", &root("`gone.yml`"), &[], &[]);
+    assert_findings("link", &root("[text](src/gone.rs)"), missing, missing);
+    assert_findings("link to a name", &root("[text](gone.md)"), missing, missing);
 
     let unknown = &["error unsupported_fact"];
 
-    assert_findings("fact", &root("`tool.none.linter`"), &[], unknown);
+    assert_findings("fact", &root("`tool.none.x`"), unknown, unknown);
     assert_findings(
         "fact beside a reference",
         &referenced("`tool.none.linter`"),
@@ -176,17 +170,12 @@ fn root_documents_are_checked_as_documented() {
     assert_findings("make", &root("`make gone`"), unverified, unverified);
     assert_findings("cargo", &root("`cargo test`"), unverified, unverified);
     assert_findings(
-        "agentskill",
-        &root("`agentskill scan .`"),
-        unverified,
-        unverified,
-    );
-    assert_findings(
         "command in a block",
         &root("```bash\nmake gone\n```"),
-        &[],
-        &[],
+        unverified,
+        unverified,
     );
+    assert_findings("installed", &root("`agentskill validate .`"), &[], &[]);
     assert_findings("other command", &root("`npm run gone`"), &[], &[]);
 }
 
@@ -245,12 +234,12 @@ fn nested_documents_are_checked_as_documented() {
         "path",
         &files("Text.", nested("`src/gone.rs`")),
         &["error missing_path"],
-        &[],
+        &["error missing_path"],
     );
     assert_findings(
         "command and fact",
         &files("Text.", nested("`make gone` `tool.none.linter`")),
-        &[],
+        &["error unsupported_fact", "warning unverified_command"],
         &["error unsupported_fact", "warning unverified_command"],
     );
     assert_findings(
@@ -260,7 +249,7 @@ fn nested_documents_are_checked_as_documented() {
             nested("Text.").replace("Path: packages/api", "Path: other"),
         ),
         &["error invalid_scope_metadata"],
-        &[],
+        &["error invalid_scope_metadata"],
     );
 
     let legacy = &["warning legacy_scoped_document"];
@@ -473,4 +462,157 @@ fn only_the_compact_budget_changes_the_evidence() {
     let siblings = &scoped["scope_evidence"][0]["excluded_siblings"];
 
     assert_eq!(siblings.as_array().unwrap().len(), 32);
+}
+
+/// A repository with a file for each thing that a correct document can name.
+fn full_repository(text: &str) -> TempDir {
+    let folder = repository(&[
+        ("AGENTS.md", document(text)),
+        (".gitignore", "PLAN.md\n/site/public/\n".to_string()),
+        (
+            "Makefile",
+            "NAME := x\n.PHONY: test\nbuild: src\n\ttrue\n".to_string(),
+        ),
+        ("docs/a b.md", "Text.\n".to_string()),
+        ("packages/one/src/lib.rs", "Text.\n".to_string()),
+        ("packages/one/README.md", "Text.\n".to_string()),
+        ("site/pages/[id].astro", "Text.\n".to_string()),
+        ("src/main.rs", "fn main() {}\n".to_string()),
+    ]);
+
+    let status = Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(folder.path())
+        .status()
+        .unwrap();
+
+    assert!(status.success());
+    folder
+}
+
+#[test]
+fn correct_documents_have_no_findings() {
+    for text in [
+        // Patterns that match.
+        "`src/*.rs` `**/*.rs` `src/{main,lib}.rs` `packages/*/README.md` `packages/*` `*.rs`",
+        "`site/pages/[id].astro` `site/pages/*.astro` `*.none` `src/[lm]ain.rs`",
+        // Files from the root, from a package, and by their name.
+        "`src/main.rs` `./src/main.rs` `src/main.rs:12` `src/lib.rs` `one/src/` `README.md`",
+        // Words that are no paths.
+        "`@scope/pkg` `and/or` `owner/name` `vercel/next.js` `text/html` `application/json`",
+        "`docs/new-page` `feat/` `origin/main` `https://example.com/a.md` `example.com/a/b.md`",
+        "`~/.config/a.toml` `/etc/a.conf` `$HOME/a.md` `docs/<name>.md` `docs/{name}.md`",
+        "`docs/YYYY-MM-DD.md` `docs/vX.Y.Z.md` `path/to/file.rs` `../other/a.md` `.md` `GET /a.md` `@/lib/a.ts`",
+        // Files that tools make, and that Git ignores.
+        "`dist/a.js` `target/release/` `site/node_modules/` `PLAN.md` `site/public/a.css`",
+        "[plan](PLAN.md)",
+        // Files that a program reads or writes elsewhere.
+        "`config.toml` `agentskill.toml` `data/users.json` `APP_HOME/data/a.md`",
+        // Links.
+        "[a](src/main.rs#L1) [b](<docs/a b.md>) [c](docs/a%20b.md) [d](/src/main.rs) [e](#part) [f](/docs/) [g](../../v/vX.Y.Z/a.sh)",
+        "[a](https://example.com/a.md) [b](mailto:a@example.com) [c](../../issues) [d](url)",
+        "[a]: src/main.rs\n\n![b](docs/) <!-- [c](gone.md) `src/gone.rs` -->",
+        // Code that is no fact.
+        "`test.skip` `language.id` `configuration.json` `tool.name` `[tool.ruff.lint]`",
+        // Commands.
+        "`make test` `make build` `make src` `make -C site gone` `make test NAME=x`",
+        "`make gone && make other` `make $NAME` `cargo install a` `make`",
+        "```sh\nmake build # all\necho gone | make -\ncd site\nmake gone\n```",
+        "```text\nmake gone\nsrc/gone.rs [a](gone.md)\n```",
+        "```bash\n# Install\nmake test\n```\n\n```bash\n# Install\nmake build\n```",
+    ] {
+        let folder = full_repository(text);
+
+        for command in ["validate", "drift"] {
+            let (_, report) = run(folder.path(), &[command]);
+
+            assert_eq!(findings(&report), Vec::<String>::new(), "{command}: {text}");
+        }
+    }
+}
+
+#[test]
+fn wrong_documents_have_findings() {
+    for text in [
+        "`src/gone.rs`",
+        "`src/gone.rs:12`",
+        "`src/gone/`",
+        "`src/*.ts`",
+        "`docs/{one,two}.md`",
+        "`tests/gone.rs`",
+        "`../src/main.rs` [a](packages/one/gone.md)",
+        "[a](lib.rs)",
+        "[a](/docs/gone.md)",
+        "[`a`](docs/gone.md \"Title\")",
+        "[a]: docs/gone.md",
+        "`make gone`",
+        "```sh\n$ make gone\n```",
+        "`make build gone`",
+        "`test.command.9`",
+        "`tool.none.x`",
+        "`language.python`",
+    ] {
+        let folder = full_repository(text);
+
+        for command in ["validate", "drift"] {
+            let (_, report) = run(folder.path(), &[command]);
+
+            assert_eq!(findings(&report).len(), 1, "{command}: {text}: {report}");
+        }
+    }
+}
+
+#[test]
+fn a_makefile_that_cannot_be_read_alone_gives_no_finding() {
+    for (path, content) in [
+        ("Makefile", "include rules.mk\n"),
+        ("Makefile", "$(NAMES): build\n"),
+        ("Makefile", "%: build\n"),
+        ("configure", "Text.\n"),
+    ] {
+        let folder = repository(&[
+            ("AGENTS.md", document("`make gone`")),
+            (path, content.to_string()),
+        ]);
+
+        let (_, report) = run(folder.path(), &["validate"]);
+
+        assert!(findings(&report).is_empty(), "{path}: {content}");
+    }
+}
+
+#[test]
+fn a_nested_document_names_files_and_targets_of_the_root_too() {
+    let folder = repository(&[
+        ("AGENTS.md", document("Text.")),
+        ("AGENTS.reference.md", PROVENANCE.to_string()),
+        ("Makefile", "test:\n\ttrue\n".to_string()),
+        ("packages/api/src/lib.rs", "Text.\n".to_string()),
+        (
+            API,
+            nested(
+                "`src/lib.rs` `packages/api/src/lib.rs` `make test` [a](../../Makefile) `AGENTS.reference.md`",
+            ),
+        ),
+    ]);
+
+    let (_, report) = run(folder.path(), &["validate"]);
+
+    assert_eq!(
+        findings(&report),
+        ["error unreferenced_reference_document"],
+        "{report}"
+    );
+
+    fs::write(
+        folder.path().join(API),
+        nested("[a](packages/api/src/lib.rs)"),
+    )
+    .unwrap();
+
+    let (_, report) = run(folder.path(), &["drift"]);
+    let issue = &report["issues"][1];
+
+    assert_eq!(issue["kind"], "missing_path", "{report}");
+    assert_eq!(issue["document"], API);
 }

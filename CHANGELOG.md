@@ -23,11 +23,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - YAML configuration files are read by a maintained library written in safe Rust.
 - The Linux binaries run on glibc 2.28 and newer, such as Debian 10 and Ubuntu
   20.04, instead of needing glibc 2.39.
+- `validate` checks the facts that a document names without an
+  `AGENTS.reference.md` too, and `make` commands in `bash` and `sh` blocks.
+- `validate` and `drift` check the targets of Markdown links.
+- `drift` gives the same result as `validate` for everything that can go out of
+  date, in nested documents too: paths, scope metadata, provenance, and a missing
+  reference.
+- Findings in nested documents name the document with its folder.
+- Names without a folder, such as `config.toml`, and paths inside longer commands and
+  blocks of code are no longer checked.
 
 ### Fixed
 
 - Fixed the `drift` and `validate` Actions, which could not install a release
   because they looked for the wrong name in `SHA256SUMS`.
+- Fixed errors about paths in correct documents: patterns that match a file, names of
+  packages, plain words with a slash, ignored and generated files, and files that a
+  nested document names from the root.
+- Fixed an error about repeated headings for comments in blocks of code.
+- Fixed a warning about `agentskill` commands in repositories without a
+  `Cargo.toml`.
+- Added the missing descriptions of arguments and options to the help.
 
 ### Security
 

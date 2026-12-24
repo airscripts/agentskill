@@ -583,7 +583,7 @@ fn validates_nested_references_with_inherited_signature_configuration() {
             .iter()
             .any(|finding| {
                 finding["kind"] == "unreferenced_reference_document"
-                    && finding["document"] == "AGENTS.md"
+                    && finding["document"] == "packages/api/AGENTS.md"
             })
     );
 
