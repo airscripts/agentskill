@@ -42,6 +42,9 @@ jobs:
       - name: Check Release Scripts
         run: shellcheck --shell=bash agentskill-scripts/*.sh
 
+      - name: Check Installer
+        run: shellcheck install.sh
+
   cli:
     name: CLI
     runs-on: ubuntu-latest
