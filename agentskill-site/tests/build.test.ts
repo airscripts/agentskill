@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 import { siteUrl } from "../site.config.mjs";
+import { help, unreleased } from "@/lib/help";
 import { paths } from "@/lib/pages";
 import { contentSecurityPolicy } from "@/lib/site";
 
@@ -77,6 +78,30 @@ describe("the text", () => {
 
   it.each(texts)("%s has no middle dots, long dashes, or emojis", (path) => {
     expect(read(path)).not.toMatch(/[\u00b7\u2013\u2014]|&(middot|[mn]dash);|(?![\d#*])\p{Emoji}/u);
+  });
+});
+
+describe("the examples", () => {
+  it.each(["index.html", "examples/index.html"])("%s says where they come from", (page) => {
+    const text = html.get(page)!.replace(/\s+/g, " ").replaceAll("&#39;", "'");
+
+    expect(text).toMatch(
+      /written for this page from (it|the evidence shown), after the rules of the skill/,
+    );
+    expect(text).toMatch(/evidence (below )?is (the program's own output|what the program prints)/);
+  });
+});
+
+describe("the command help", () => {
+  it("says whose output it is, and what is not released yet", () => {
+    const text = html
+      .get("docs/help/index.html")!
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ");
+
+    expect(text).toContain(`${help.version}. The program you have installed`);
+    expect(text.includes("which is newer than the release")).toBe(unreleased.length > 0);
+    expect(text.match(/Not released yet\./g) ?? []).toHaveLength(unreleased.length);
   });
 });
 

@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { docsPages, docsSources, finishHtml, readDocsSource, rewriteLinks } from "@/lib/docs";
-import { help } from "@/lib/help";
+import { findUnreleased, help, unreleased } from "@/lib/help";
 import { readRepositoryFile } from "@/lib/repository";
 
 const cliDocs = readRepositoryFile("agentskill-docs/cli.md");
@@ -65,6 +65,47 @@ describe("the CLI reference", () => {
         expect(names.sort(), option).toEqual(accepted.get(option)!.sort());
       }
     }
+  });
+});
+
+describe("what is not released yet", () => {
+  it("is what the changelog announces", () => {
+    const changelog = (heading: string) =>
+      `# Changelog\n\n## [${heading}]\n\n- Added a \`version\` command.\n\n## [1.0.0]\n\n- A \`scan\` command.\n`;
+
+    expect(findUnreleased(changelog("Unreleased"))).toEqual(["version"]);
+    expect(findUnreleased(changelog("2.0.0"))).toEqual([]);
+  });
+
+  it("has a label in the CLI reference, and nothing else has one", () => {
+    const labelled = [...cliDocs.matchAll(/^\| `([a-z]+)` \|.*Not released yet\. \|$/gm)];
+
+    expect(labelled.map(([, name]) => name)).toEqual(unreleased);
+    expect(/It is not\s+released\s+yet/.test(cliDocs)).toBe(unreleased.length > 0);
+  });
+
+  it("includes the Actions that can install a release", () => {
+    const [, next] = readRepositoryFile("CHANGELOG.md").split(/^## \[/m);
+    const waiting = /^Unreleased\][\s\S]*Fixed the `drift` and `validate` Actions/.test(next!);
+
+    for (const path of ["agentskill-docs/validation.md", "agentskill-actions/README.md"]) {
+      expect(/the fix is not\s+released\s+yet/.test(readRepositoryFile(path)), path).toBe(waiting);
+    }
+  });
+});
+
+describe("versions in the docs", () => {
+  it("are the version of this repository", () => {
+    const version = readRepositoryFile("VERSION").trim();
+    const architecture = readRepositoryFile("agentskill-docs/architecture.md");
+    const action = readRepositoryFile("agentskill-docs/validation.md");
+
+    expect(architecture).toContain(`"agentskill_version": "${version}"`);
+    expect(architecture).toContain(`and the workspace version are \`${version}\``);
+    expect([...action.matchAll(/^ +version: (.+)$/gm)].map(([, used]) => used)).toEqual([
+      version,
+      version,
+    ]);
   });
 });
 
