@@ -483,3 +483,36 @@ fn a_submodule_keeps_its_repository() {
     assert!(evidence(&submodule)["repository"]["revision"].is_string());
     assert!(history(&submodule)["error"].is_null());
 }
+
+#[test]
+fn a_link_to_the_pointer_of_another_worktree_is_not_followed() {
+    let other = committed_repository();
+    let worktrees = tempdir().unwrap();
+    let other_worktree = worktrees.path().join("linked");
+
+    git(
+        other.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            other_worktree.to_str().unwrap(),
+        ],
+    );
+
+    let directory = tempdir().unwrap();
+    let subfolder = directory.path().join("sub");
+
+    fs::create_dir(&subfolder).unwrap();
+    symlink(other_worktree.join(".git"), directory.path().join(".git")).unwrap();
+
+    for scanned in [directory.path(), subfolder.as_path()] {
+        assert_eq!(history(scanned)["error"], "not a git repository");
+        assert!(evidence(scanned)["repository"]["revision"].is_null());
+    }
+
+    let own_subfolder = other_worktree.join("src");
+    fs::create_dir(&own_subfolder).unwrap();
+
+    assert!(evidence(&own_subfolder)["repository"]["revision"].is_string());
+}

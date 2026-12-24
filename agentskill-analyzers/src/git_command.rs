@@ -190,6 +190,12 @@ fn is_own_repository(root: &Path, git_dir: &Path, common_dir: &Path) -> bool {
 
     let marker = root.join(".git");
 
+    // Git follows a link here to wherever it leads, a pointer file of another repository's
+    // worktree included, and that worktree would then seem to name this folder back.
+    if marker.is_symlink() {
+        return false;
+    }
+
     if git_dir == marker {
         return common_dir == marker;
     }
