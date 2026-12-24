@@ -8,15 +8,21 @@
       "id": "language.typescript"
     },
     {
+      "path": "graph.typescript.edges.0",
+      "only": ["from", "to"],
+      "source": "src/index.ts"
+    },
+    {
       "path": "graph.typescript.most_depended_on.0",
-      "source": "src/"
+      "source": "src/user.ts"
     },
     {
       "path": "config.typescript.type_checker.settings",
       "source": "tsconfig.json"
     },
     {
-      "id": "tool.typescript.type_checker"
+      "path": "tests.typescript.coverage_shape.mapped.0",
+      "source": "src/user.test.ts"
     },
     {
       "id": "test.command.1"
@@ -25,6 +31,10 @@
       "path": "measure.typescript.indentation",
       "only": ["size", "unit"],
       "source": "src/"
+    },
+    {
+      "path": "symbols.typescript.classes.patterns.PascalCase",
+      "source": "src/user.ts"
     },
     {
       "id": "test.representative.typescript"
@@ -36,28 +46,36 @@
       "evidence": 1
     },
     {
-      "text": "imported by the entry point and its test",
+      "text": "imports `src/user.ts`",
       "evidence": 2
     },
     {
-      "text": "`strict` on",
+      "text": "used by two files",
       "evidence": 3
     },
     {
-      "text": "checked by `tsc`",
+      "text": "`strict` on",
       "evidence": 4
     },
     {
-      "text": "npm test",
+      "text": "together with `src/user.test.ts`",
       "evidence": 5
     },
     {
-      "text": "2 spaces",
+      "text": "npm test",
       "evidence": 6
     },
     {
-      "text": "`src/user.test.ts`",
+      "text": "2 spaces",
       "evidence": 7
+    },
+    {
+      "text": "classes in PascalCase",
+      "evidence": 8
+    },
+    {
+      "text": "with Vitest",
+      "evidence": 9
     }
   ]
 }

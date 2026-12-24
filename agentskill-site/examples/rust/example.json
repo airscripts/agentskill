@@ -4,19 +4,87 @@
   "fixture": "agentskill-skill/examples/rust",
   "document": "AGENTS.md",
   "evidence": [
-    { "id": "language.rust" },
-    { "path": "graph.rust.edges.0", "only": ["from", "to"], "source": "src/lib.rs" },
-    { "path": "config.rust.formatter.settings", "only": ["max_width"], "source": "rustfmt.toml" },
-    { "path": "config.rust.linter.settings", "source": "clippy.toml" },
-    { "id": "test.command.1" },
-    { "path": "tests.rust.naming", "only": ["file_pattern"], "source": "tests/parser_test.rs" }
+    {
+      "id": "language.rust"
+    },
+    {
+      "path": "graph.rust.edges.0",
+      "only": ["from", "to"],
+      "source": "src/lib.rs"
+    },
+    {
+      "path": "tests.rust.coverage_shape.mapped.0",
+      "source": "tests/parser_test.rs"
+    },
+    {
+      "path": "config.rust.formatter.settings",
+      "only": ["max_width"],
+      "source": "rustfmt.toml"
+    },
+    {
+      "path": "config.rust.linter.settings",
+      "source": "clippy.toml"
+    },
+    {
+      "id": "tool.rust.formatter"
+    },
+    {
+      "id": "tool.rust.linter"
+    },
+    {
+      "id": "test.representative.rust"
+    },
+    {
+      "path": "measure.rust.indentation",
+      "only": ["size", "unit"],
+      "source": "src/"
+    },
+    {
+      "path": "tests.rust.naming",
+      "only": ["file_pattern"],
+      "source": "tests/parser_test.rs"
+    }
   ],
   "citations": [
-    { "text": "Rust library crate", "evidence": 1 },
-    { "text": "used by `src/lib.rs`", "evidence": 2 },
-    { "text": "100 characters", "evidence": 3 },
-    { "text": "8 arguments", "evidence": 4 },
-    { "text": "cargo test", "evidence": 5 },
-    { "text": "named after the module", "evidence": 6 }
+    {
+      "text": "Rust crate",
+      "evidence": 1
+    },
+    {
+      "text": "uses `src/parser.rs`",
+      "evidence": 2
+    },
+    {
+      "text": "tested by `tests/parser_test.rs`",
+      "evidence": 3
+    },
+    {
+      "text": "100 characters",
+      "evidence": 4
+    },
+    {
+      "text": "8 arguments",
+      "evidence": 5
+    },
+    {
+      "text": "cargo fmt --check",
+      "evidence": 6
+    },
+    {
+      "text": "cargo clippy",
+      "evidence": 7
+    },
+    {
+      "text": "cargo test",
+      "evidence": 8
+    },
+    {
+      "text": "4 spaces",
+      "evidence": 9
+    },
+    {
+      "text": "named after the module",
+      "evidence": 10
+    }
   ]
 }

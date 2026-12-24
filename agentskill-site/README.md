@@ -29,7 +29,8 @@ version.
 Each folder in `examples/` has an `example.json` with the fixture, the evidence
 to show, and the texts of the document that rest on it. The program never writes
 a document, so `document.md` follows the rules of the skill instead, and the tests
-fail when `agentskill validate` does not accept it.
+fail when `agentskill validate` does not accept it. They also fail when a rule has
+no citation, or when its evidence has no source or is only inferred.
 
 ## Development
 

@@ -21,6 +21,34 @@ describe("examples", () => {
     }
   });
 
+  it("show no rule without a citation, and no citation without a source", () => {
+    for (const { document, evidence, slug } of examples) {
+      const marked = document.parts
+        .map(({ evidence: number, text }) => (number ? `{${number}}` : text))
+        .join("");
+
+      const rules = marked
+        .slice(0, marked.indexOf("## Free Region"))
+        .split("\n")
+        .filter((line) => line && !line.startsWith("#") && !line.startsWith("```"));
+
+      expect(rules.length, slug).toBeGreaterThan(0);
+
+      for (const rule of rules) {
+        const numbers = [...rule.matchAll(/\{(\d+)\}/g)].map(([, number]) => Number(number));
+
+        expect(numbers.length, `${slug}: ${rule}`).toBeGreaterThan(0);
+
+        for (const number of numbers) {
+          const { confidence, name, sources } = evidence[number - 1]!;
+
+          expect(sources.length, `${slug}: ${name}`).toBeGreaterThan(0);
+          expect(["", "strong", "verified"], `${slug}: ${name}`).toContain(confidence);
+        }
+      }
+    }
+  });
+
   it("name sources that the repository has", () => {
     for (const { evidence, files, slug } of examples) {
       const paths = files.map(({ path }) => path);

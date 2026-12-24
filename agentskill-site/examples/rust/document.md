@@ -2,10 +2,10 @@
 
 ## Mission And Repository Map
 
-A Rust library crate named `demo`.
+A small Rust crate.
 
-- `src/lib.rs`: the public API, which declares the modules.
-- `src/parser.rs`: the parser, used by `src/lib.rs`.
+- `src/lib.rs`: the public API, which uses `src/parser.rs`.
+- `src/parser.rs`: the parser, tested by `tests/parser_test.rs`.
 
 ## Non-Negotiables
 
@@ -22,7 +22,7 @@ cargo test
 
 ## Implementation
 
-- Name types in PascalCase, and functions and modules in snake_case.
+- Indent with 4 spaces.
 
 ## Testing
 

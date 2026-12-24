@@ -4,13 +4,13 @@
 
 A small TypeScript package around one user service.
 
-- `src/index.ts`: the entry point, which exports `runApp`.
-- `src/user.ts`: `UserService`, imported by the entry point and its test.
+- `src/index.ts`: the app, which imports `src/user.ts`.
+- `src/user.ts`: the user service, used by two files.
 
 ## Non-Negotiables
 
-- Keep `strict` on in `tsconfig.json`. Types are checked by `tsc`.
-- Change `UserService` and its test together.
+- Keep `strict` on in `tsconfig.json`.
+- Change `src/user.ts` together with `src/user.test.ts`.
 
 ## Quick Start
 
@@ -20,12 +20,12 @@ npm test
 
 ## Implementation
 
-- Indent with 2 spaces and leave out semicolons.
-- Name classes in PascalCase and functions in camelCase.
+- Indent with 2 spaces.
+- Name classes in PascalCase.
 
 ## Testing
 
-- Write tests with Vitest, beside the source file, like `src/user.test.ts`.
+- Write tests with Vitest, in a file beside the source.
 
 ## Free Region
 
