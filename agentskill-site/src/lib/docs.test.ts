@@ -80,8 +80,15 @@ describe("what is not released yet", () => {
   it("has a label in the CLI reference, and nothing else has one", () => {
     const labelled = [...cliDocs.matchAll(/^\| `([a-z]+)` \|.*Not released yet\. \|$/gm)];
 
-    expect(labelled.map(([, name]) => name)).toEqual(unreleased);
-    expect(/It is not\s+released\s+yet/.test(cliDocs)).toBe(unreleased.length > 0);
+    const hint =
+      'agentskill-docs/cli.md has to say "not released yet" for exactly the commands under ' +
+      "[Unreleased] in CHANGELOG.md. After a release, remove the notes that CONTRIBUTING.md names";
+
+    expect(
+      labelled.map(([, name]) => name),
+      hint,
+    ).toEqual(unreleased);
+    expect(/It is not\s+released\s+yet/.test(cliDocs), hint).toBe(unreleased.length > 0);
   });
 
   it("includes the Actions that can install a release", () => {
@@ -89,7 +96,11 @@ describe("what is not released yet", () => {
     const waiting = /^Unreleased\][\s\S]*Fixed the `drift` and `validate` Actions/.test(next!);
 
     for (const path of ["agentskill-docs/validation.md", "agentskill-actions/README.md"]) {
-      expect(/the fix is not\s+released\s+yet/.test(readRepositoryFile(path)), path).toBe(waiting);
+      const hint =
+        `${path} has to say "the fix is not released yet" while [Unreleased] in CHANGELOG.md ` +
+        "has the fix of the Actions. After a release, remove the notes that CONTRIBUTING.md names";
+
+      expect(/the fix is not\s+released\s+yet/.test(readRepositoryFile(path)), hint).toBe(waiting);
     }
   });
 });
