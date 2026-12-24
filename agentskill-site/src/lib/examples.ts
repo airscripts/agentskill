@@ -187,7 +187,7 @@ function readExample(slug: string): Example {
   const inFixture = `${definition.fixture}/${definition.document}`;
   const content = existsInRepository(inFixture)
     ? readRepositoryFile(inFixture)
-    : read(`examples/${slug}/AGENTS.md`);
+    : read(`examples/${slug}/document.md`);
 
   return {
     slug,

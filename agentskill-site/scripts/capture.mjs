@@ -60,7 +60,7 @@ function captureExample(name) {
   const example = JSON.parse(readFileSync(join(folder, "example.json"), "utf8"));
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "agentskill-site-")));
   const target = join(workspace, name);
-  const authored = join(folder, "AGENTS.md");
+  const authored = join(folder, "document.md");
 
   try {
     // Outside this repository, so that its Git history does not appear in the evidence.
