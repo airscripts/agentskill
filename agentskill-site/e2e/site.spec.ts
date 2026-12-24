@@ -73,7 +73,7 @@ for (const path of everyPath) {
       document.documentElement.style.fontSize = "200%";
     });
 
-    for (const width of [390, 768, 1280]) {
+    for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await findOverflow(page), `${width} with double size`).toEqual([]);
     }
@@ -178,6 +178,21 @@ test("the copy buttons say what to do when copying is not allowed", async ({ pag
   await button.click();
   await expect(button).toHaveText("Press Ctrl+C");
   expect(await page.evaluate(() => getSelection()?.toString())).toContain("agentskill scopes");
+});
+
+test("the prompt opens and is selected when copying is not allowed", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("#prompt")).toBeHidden();
+  await page.getByRole("button", { name: "Copy The Prompt" }).click();
+  await expect(page.locator("#prompt")).toBeVisible();
+
+  expect(await page.evaluate(() => getSelection()?.toString())).toMatch(
+    /^Install and use Agentskill[\s\S]+remaining uncertainty/,
+  );
 });
 
 test("the theme button changes the theme, and the next page keeps it", async ({ page }) => {

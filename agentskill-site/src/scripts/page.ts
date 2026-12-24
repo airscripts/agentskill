@@ -44,8 +44,14 @@ function setUpCopyButton(button: HTMLButtonElement, status: HTMLElement): void {
       await navigator.clipboard.writeText(target?.textContent?.trim() ?? "");
       show("Copied");
     } catch {
-      // Selected text can still be copied by hand.
+      // Selected text can still be copied by hand, but only where it is visible.
       if (target) {
+        const closed = target.closest("details");
+
+        if (closed) {
+          closed.open = true;
+        }
+
         window.getSelection()?.selectAllChildren(target);
       }
 

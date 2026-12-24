@@ -666,6 +666,7 @@
 
   .docs {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2.5rem clamp(2rem, 5vw, 5rem);
     padding-top: clamp(1.5rem, 4vw, 4rem);
   }
@@ -675,8 +676,9 @@
     max-width: 46rem;
   }
 
+  /* The width of the screen limits it, so that large text breaks no word. */
   .docs h1 {
-    font-size: clamp(2.25rem, 1.5rem + 3vw, 4rem);
+    font-size: min(clamp(2.25rem, 1.5rem + 3vw, 4rem), 11.5vw);
   }
 
   .docs-list {
