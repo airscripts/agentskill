@@ -59,47 +59,57 @@ Nested documents have checks of their own:
 
 ## Paths And Links
 
-The target of a Markdown link or image is a path, unless it is an address, a part
-of the page, or one word without a dot or slash. With a leading `/` it also needs
-an ending, since `/docs/` can be a page of a website. It starts at the folder of the
-document, or at the root of the repository after a leading `/`.
+The target of a Markdown link or image is a path when it ends like a common kind of
+file, or has a slash and starts in a folder that exists. It starts at the folder of
+the document, or at the root of the repository after a leading `/`. `/docs/` without
+an ending is no path, since it can be a page of a website.
 
 Text between backticks is a path when it is one word, and one of these holds:
 
 - It ends like a common kind of file, and starts with a folder that exists, or with
   `.github`, `app`, `crates`, `docs`, `examples`, `lib`, `packages`, `scripts`, `src`,
   `test`, or `tests`: `src/lib.rs`. A line number can follow, as in `src/lib.rs:12`.
-- It starts with a folder that exists and ends with a slash or a pattern:
-  `src/parser/`, `src/*`.
+- It starts with a folder that exists and ends with a slash: `src/parser/`.
 
 Such a path is right when it exists from the folder of the document or from the
 root, or when a file or folder somewhere in the repository ends with it. So
-`src/lib.rs` can be the one of a package. A pattern with `*`, `**`, `?`, `[ab]`, or
-`{a,b}` is right when it matches at least one file or folder.
+`src/lib.rs` can be the one of a package. `src/index.js` is also right when there is
+an `index.ts`, `index.tsx`, or `index.jsx`, as in an import.
 
-In doubt there is no finding. These are never reported:
+There is no finding for these, because they can be right:
 
-- Files that Git ignores, and everything in folders that tools fill, such as
-  `target`, `dist`, and `node_modules`.
+- Files that Git ignores, or when Git cannot tell, and everything in folders that
+  tools fill, such as `target`, `dist`, `vendor`, and `node_modules`.
+- Paths in a submodule, or with the name of a linked folder in them.
 - Paths that leave the repository, or start with `/` or `~` between backticks.
-- Words with `@`, `$`, `<`, or another sign that a path seldom has, such as
-  `@scope/pkg`, and placeholders such as `docs/YYYY-MM-DD.md`, `docs/vX.Y.Z.md`, and
+- Patterns such as `src/**/*.js`, whether a file matches or not. A rule often names
+  what must not be there.
+- Examples: names with `foo`, `baz`, `qux`, or `example`, names that start with
+  `bar`, `my`, `some`, or `your`, and placeholders such as `docs/YYYY-MM-DD.md` and
   `path/to/file.rs`.
+- Words with `@`, `$`, `<`, or another sign that a path seldom has, such as
+  `@scope/pkg`, and words of more than 500 characters.
 - Paths in other folders that do not exist, such as `data/users.json`, `owner/name.js`,
   and `example.com/file.md`. A program can write the first one somewhere else.
 - Names without a folder between backticks, such as `config.toml`, for the same
   reason.
 
+A sentence is not understood: "Do not add `src/utils.rs`" is reported while there is
+no such file. Write a pattern, such as `**/utils.rs`, for what must not be there.
+
 ## Commands
 
-A command is checked between backticks in the text and in blocks marked `bash` or
-`sh`, when it consists of plain words only. One with a variable, a quote, a pipe, or
-`&&` is not checked. A block is read until its first `cd` or `<<`.
+A command is checked between backticks in the text and in blocks marked `bash`,
+`console`, `sh`, `shell`, `shell-session`, `shellsession`, `terminal`, or `zsh`, when it
+consists of plain words only. One with a variable, a quote, a pipe, or `&&` is not
+checked. A block is read until its first `cd` or `<<`. When lines in it start with
+`$ `, only those are commands.
 
 - `make` needs its targets, as rules, files, or phony targets, in the Makefile
-  beside the document or at the root. There is no finding for a command with an
-  option, for a Makefile that includes others or takes targets from variables or
-  patterns, or where a tool such as CMake makes the Makefile.
+  beside the document, at the root, or in another folder. There is no finding for a
+  command with an option, where Makefiles are only in other folders, where the one
+  beside the document or at the root includes others or takes targets from variables
+  or patterns, or where a tool such as CMake makes it.
 - `cargo` needs a `Cargo.toml` anywhere in the repository, except for commands such
   as `cargo install`.
 - All other commands pass.
@@ -112,6 +122,9 @@ evidence: `architecture.monorepo_boundaries`, `configuration.signature`,
 `test.representative.rust`, or `tool.rust.linter`. In a repository with a
 `pyproject.toml`, `tool.<name>.<name>` is a fact only when it ends in `formatter`,
 `linter`, or `type_checker`, because its tables look the same.
+
+Other words after `architecture.`, `configuration.`, and `language.` pass, even when
+there is no such fact: `language.nope` looks like `language.id`, which is code.
 
 ## What They Do Not Notice
 

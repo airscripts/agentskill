@@ -1,94 +1,204 @@
 //! Decides which words of a document are paths, and which of those lead nowhere.
 //!
-//! A path that is reported by mistake stops somebody whose document is right, so every doubt
-//! ends without a finding. The rules are in `agentskill-docs/validation.md`.
+//! A path that is reported by mistake stops somebody whose document is right, so what can mean
+//! something else gives no finding. The rules are in `agentskill-docs/validation.md`.
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::markdown::Parts;
 
-/// Endings that make a word with a folder a path.
+/// Endings of common kinds of files.
 const FILE_ENDINGS: &[&str] = &[
+    "adoc",
+    "asm",
     "astro",
+    "avif",
+    "awk",
     "bash",
+    "bat",
+    "bazel",
+    "bib",
+    "bicep",
+    "bzl",
     "c",
     "cc",
     "cfg",
     "cjs",
+    "clj",
+    "cljc",
+    "cljs",
     "cmake",
+    "cmd",
+    "coffee",
     "conf",
     "cpp",
+    "cr",
     "cs",
+    "csproj",
     "css",
     "csv",
     "cts",
+    "cue",
+    "cxx",
     "dart",
-    "env",
+    "diff",
+    "edn",
+    "ejs",
+    "el",
+    "elm",
+    "erb",
     "erl",
     "ex",
     "exs",
+    "f90",
     "fish",
+    "frag",
+    "fs",
+    "fsx",
+    "gd",
+    "gemspec",
+    "gif",
+    "glsl",
     "go",
     "gradle",
     "graphql",
     "h",
+    "haml",
+    "hbs",
+    "hcl",
+    "hh",
     "hpp",
+    "hrl",
     "hs",
     "html",
+    "hxx",
+    "ico",
+    "inc",
     "ini",
+    "ipynb",
     "java",
+    "jinja",
     "jl",
+    "jpeg",
+    "jpg",
     "js",
     "json",
+    "json5",
     "jsonc",
     "jsonl",
+    "jsonnet",
     "jsx",
     "kt",
     "kts",
     "less",
+    "liquid",
+    "lisp",
     "lock",
     "lua",
     "m",
     "md",
     "mdx",
     "mjs",
+    "mk",
     "ml",
+    "mli",
+    "mm",
+    "move",
+    "mp3",
+    "mp4",
     "mts",
+    "mustache",
+    "nim",
     "nix",
+    "njk",
+    "odt",
+    "org",
+    "pas",
+    "patch",
     "pdf",
     "php",
     "pl",
+    "plist",
+    "pm",
     "png",
+    "podspec",
+    "prisma",
     "properties",
     "proto",
     "ps1",
+    "psd1",
+    "psm1",
+    "pug",
     "py",
     "pyi",
+    "pyx",
+    "qmd",
     "r",
+    "rake",
     "rb",
+    "rego",
+    "rmd",
     "rs",
+    "rst",
+    "s",
     "sass",
+    "sbt",
     "scala",
+    "scm",
     "scss",
     "sh",
+    "sln",
+    "snap",
+    "sol",
     "sql",
+    "styl",
+    "sv",
     "svelte",
     "svg",
     "swift",
     "tcl",
+    "tex",
     "tf",
+    "tfvars",
+    "thrift",
     "toml",
     "ts",
+    "tsv",
     "tsx",
+    "ttf",
+    "twig",
     "txt",
+    "v",
+    "vb",
+    "vert",
+    "vhd",
     "vue",
+    "wasm",
+    "wat",
+    "wav",
+    "webm",
+    "webp",
+    "wgsl",
+    "woff",
+    "woff2",
     "xml",
+    "xsd",
     "yaml",
     "yml",
     "zig",
+    "zon",
     "zsh",
+];
+
+/// Endings that an import can write for a file of another kind: `index.js` for `index.ts`.
+const SOURCES_OF_SCRIPTS: &[(&str, &[&str])] = &[
+    ("js", &["ts", "tsx", "jsx"]),
+    ("jsx", &["tsx"]),
+    ("mjs", &["mts"]),
+    ("cjs", &["cts"]),
 ];
 
 /// Folders of a source tree. A path that starts with one belongs to the repository even when the
@@ -117,19 +227,40 @@ const GENERATED_FOLDERS: &[&str] = &[
 /// Words that stand for something else in the name of a file.
 const PLACEHOLDERS: &[&str] = &["NNN", "X.Y", "XXX", "YYYY", "path/to/"];
 
+/// Words that only an example has in the name of a file or folder.
+const EXAMPLE_WORDS: &[&str] = &["baz", "example", "foo", "foobar", "qux"];
+
+/// The same, but only at the start: `my-app` is an example, and `nav-bar` is not.
+const FIRST_EXAMPLE_WORDS: &[&str] = &["bar", "my", "some", "your"];
+
+/// No path that somebody writes in a document is longer.
+const MAX_LENGTH: usize = 500;
+
 /// More entries than this are not listed, and then nothing is said about them.
 const MAX_ENTRIES: usize = 100_000;
 
+/// The files and folders below the root.
+#[derive(Default)]
+struct Listing {
+    /// Their paths, by the last part.
+    entries: HashMap<String, Vec<String>>,
+    /// The names of links to folders, whose content is not listed.
+    links: HashSet<String>,
+    count: usize,
+}
+
 pub(crate) struct Repository {
     root: PathBuf,
-    entries: OnceCell<Option<BTreeSet<String>>>,
+    listing: OnceCell<Option<Listing>>,
+    submodules: OnceCell<Vec<String>>,
 }
 
 impl Repository {
     pub(crate) fn new(root: &Path) -> Self {
         Self {
             root: root.to_path_buf(),
-            entries: OnceCell::new(),
+            listing: OnceCell::new(),
+            submodules: OnceCell::new(),
         }
     }
 
@@ -137,26 +268,34 @@ impl Repository {
         &self.root
     }
 
-    /// Every file and folder, relative to the root. `None` when there are too many.
-    fn entries(&self) -> Option<&BTreeSet<String>> {
-        self.entries
+    /// `None` when there are too many files.
+    fn listing(&self) -> Option<&Listing> {
+        self.listing
             .get_or_init(|| {
-                let mut entries = BTreeSet::new();
+                let mut listing = Listing::default();
 
-                list(&self.root, "", &mut entries).then_some(entries)
+                listing.add(&self.root, "").then_some(listing)
             })
             .as_ref()
     }
 
-    /// Whether a file has this name, or a file or folder ends with these folders.
+    /// Whether a file or folder somewhere has this path at its end, or may have it.
     pub(crate) fn has_ending(&self, ending: &str) -> bool {
-        let suffix = format!("/{ending}");
+        self.listing()
+            .is_none_or(|listing| listing.matching(ending).next().is_some())
+    }
 
-        self.entries().is_none_or(|entries| {
-            entries
-                .iter()
-                .any(|entry| entry == ending || entry.ends_with(&suffix))
-        })
+    /// The files with one of these names, from the root.
+    pub(crate) fn files_named(&self, names: &[&str]) -> Vec<PathBuf> {
+        let Some(listing) = self.listing() else {
+            return Vec::new();
+        };
+
+        names
+            .iter()
+            .flat_map(|name| listing.matching(name))
+            .map(|path| self.root.join(path))
+            .collect()
     }
 
     /// The part of a path below the root, or `None` when it leaves the repository.
@@ -178,95 +317,213 @@ impl Repository {
         Some(parts.join("/"))
     }
 
-    fn is_generated(&self, relative: &str) -> bool {
-        relative
-            .split('/')
-            .any(|part| GENERATED_FOLDERS.contains(&part))
-            || Command::new("git")
-                .arg("-C")
-                .arg(&self.root)
-                .args(["check-ignore", "--quiet", "--", relative])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success())
+    /// Whether the files of this path can be missing here, and be there for others.
+    fn is_elsewhere(&self, path: &str) -> bool {
+        let submodules = self.submodules.get_or_init(|| {
+            std::fs::read_to_string(self.root.join(".gitmodules"))
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| {
+                    line.trim()
+                        .strip_prefix("path")?
+                        .trim_start()
+                        .strip_prefix('=')
+                })
+                .map(|path| path.trim().trim_matches('"').to_string())
+                .collect()
+        });
+
+        path.split('/').any(|part| {
+            GENERATED_FOLDERS.contains(&part)
+                || self
+                    .listing()
+                    .is_none_or(|listing| listing.links.contains(part))
+        }) || submodules.iter().any(|module| {
+            path.strip_prefix(module.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+    }
+
+    /// The paths that Git ignores. All of them when Git cannot say it.
+    fn ignored(&self, paths: &[&str]) -> HashSet<String> {
+        if paths.is_empty() {
+            return HashSet::new();
+        }
+
+        if let Some(ignored) = self.ask_git(paths) {
+            return ignored;
+        }
+
+        let has_git = self
+            .root
+            .ancestors()
+            .any(|folder| folder.join(".git").exists());
+
+        paths
+            .iter()
+            .filter(|_| has_git)
+            .map(|path| path.to_string())
+            .collect()
+    }
+
+    fn ask_git(&self, paths: &[&str]) -> Option<HashSet<String>> {
+        let mut git = Command::new("git")
+            .arg("-C")
+            .arg(&self.root)
+            .args(["check-ignore", "--stdin", "-z"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+
+        let mut input = git.stdin.take()?;
+        let question = paths
+            .iter()
+            .map(|path| format!("{path}\0"))
+            .collect::<String>();
+
+        // Git answers while it reads, so both have to go on at the same time.
+        let writer = std::thread::spawn(move || input.write_all(question.as_bytes()));
+        let output = git.wait_with_output().ok()?;
+        let _ = writer.join();
+
+        // 1 is the answer that none is ignored.
+        matches!(output.status.code(), Some(0 | 1)).then(|| {
+            String::from_utf8_lossy(&output.stdout)
+                .split('\0')
+                .filter(|path| !path.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
     }
 }
 
-fn list(folder: &Path, prefix: &str, entries: &mut BTreeSet<String>) -> bool {
-    let Ok(children) = std::fs::read_dir(folder) else {
-        return true;
-    };
+impl Listing {
+    fn add(&mut self, folder: &Path, prefix: &str) -> bool {
+        let Ok(children) = std::fs::read_dir(folder) else {
+            return true;
+        };
 
-    for child in children.flatten() {
-        let name = child.file_name().to_string_lossy().into_owned();
-        let path = format!("{prefix}{name}");
-        let is_folder = child.file_type().is_ok_and(|kind| kind.is_dir());
+        for child in children.flatten() {
+            let name = child.file_name().to_string_lossy().into_owned();
+            let path = format!("{prefix}{name}");
+            let kind = child.file_type();
+            let is_folder = kind.as_ref().is_ok_and(|kind| kind.is_dir());
 
-        if is_folder && GENERATED_FOLDERS.contains(&name.as_str()) {
-            continue;
+            if is_folder && GENERATED_FOLDERS.contains(&name.as_str()) {
+                continue;
+            }
+
+            if kind.is_ok_and(|kind| kind.is_symlink()) && !child.path().is_file() {
+                self.links.insert(name.clone());
+            }
+
+            self.entries.entry(name).or_default().push(path.clone());
+            self.count += 1;
+
+            if self.count > MAX_ENTRIES
+                || is_folder && !self.add(&child.path(), &format!("{path}/"))
+            {
+                return false;
+            }
         }
 
-        entries.insert(path.clone());
-
-        if entries.len() > MAX_ENTRIES
-            || is_folder && !list(&child.path(), &format!("{path}/"), entries)
-        {
-            return false;
-        }
+        true
     }
 
-    true
+    fn matching<'a>(&'a self, ending: &'a str) -> impl Iterator<Item = &'a str> {
+        let name = ending.rsplit('/').next().unwrap_or(ending);
+
+        self.entries
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .filter(move |entry| {
+                entry
+                    .strip_suffix(ending)
+                    .is_some_and(|before| before.is_empty() || before.ends_with('/'))
+            })
+    }
 }
 
 /// The paths that a document names, each once and in their order.
 pub(crate) fn referenced(repository: &Repository, folder: &Path, parts: &Parts) -> Vec<String> {
-    let mut found = Vec::new();
+    let code = code_paths(repository, folder, parts).map(|word| word.to_string());
+    let links = parts
+        .links
+        .iter()
+        .filter_map(|link| link_path(repository, folder, link))
+        .map(|(link, _)| link);
 
-    let code = parts.code.iter().filter_map(|code| {
-        let word = path_word(code)?;
+    let mut seen = HashSet::new();
 
-        is_path(repository, folder, word).then(|| word.to_string())
-    });
-
-    for path in code.chain(parts.links.iter().filter_map(|link| link_path(link))) {
-        if !found.contains(&path) {
-            found.push(path);
-        }
-    }
-
-    found
+    code.chain(links)
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
 }
 
-/// The paths of a document that lead nowhere.
+/// The paths of a document that lead nowhere, each once and in their order.
 pub(crate) fn missing(repository: &Repository, folder: &Path, parts: &Parts) -> Vec<String> {
-    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    let mut reported = HashSet::new();
 
-    for code in &parts.code {
-        if let Some(word) = path_word(code)
-            && !found.contains(&word.to_string())
-            && is_path(repository, folder, word)
-            && !code_path_exists(repository, folder, word)
+    // Each path as it is written, and what it can be from the root.
+    let mut suspects = Vec::<(String, Vec<String>)>::new();
+
+    for word in code_paths(repository, folder, parts) {
+        if seen.insert(word.to_string())
+            && let Some(candidates) = missing_code_path(repository, folder, word)
         {
-            found.push(word.to_string());
+            reported.insert(word.to_string());
+            suspects.push((word.to_string(), candidates));
         }
     }
 
-    for link in parts.links.iter().filter_map(|link| link_path(link)) {
-        if !found.contains(&link) && !link_exists(repository, folder, &link) {
-            found.push(link);
+    for link in &parts.links {
+        if let Some((link, target)) = link_path(repository, folder, link)
+            && !reported.contains(&link)
+            && !repository.root.join(&target).exists()
+            && !repository.is_elsewhere(&target)
+        {
+            reported.insert(link.clone());
+            suspects.push((link, vec![target]));
         }
     }
 
-    found
+    let questions = suspects
+        .iter()
+        .flat_map(|(_, candidates)| candidates)
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+
+    let ignored = repository.ignored(&questions);
+
+    suspects
+        .into_iter()
+        .filter(|(_, candidates)| !candidates.iter().any(|path| ignored.contains(path)))
+        .map(|(path, _)| path)
+        .collect()
+}
+
+fn code_paths<'a>(
+    repository: &'a Repository,
+    folder: &'a Path,
+    parts: &'a Parts,
+) -> impl Iterator<Item = &'a str> {
+    parts
+        .code
+        .iter()
+        .filter_map(|code| path_word(code))
+        .filter(move |word| is_path(repository, folder, word))
 }
 
 /// The one word of a code span, without the line number that can follow a file.
 fn path_word(code: &str) -> Option<&str> {
     let word = code.strip_prefix("./").unwrap_or(code);
 
-    if word.is_empty() || word.contains(char::is_whitespace) {
+    if word.is_empty() || word.len() > MAX_LENGTH || word.contains(char::is_whitespace) {
         return None;
     }
 
@@ -277,40 +534,64 @@ fn path_word(code: &str) -> Option<&str> {
         None => word,
     };
 
-    // Addresses, packages, variables, placeholders, and files outside the repository.
+    // Addresses, packages, variables, patterns, placeholders, and files outside the repository.
+    // A pattern often names what must not be there: "Never commit `**/*.pem`".
     let is_other = word.starts_with(['~', '/', '-', '!'])
         || word.contains([
-            '@', '$', '%', '<', '>', '(', ')', '|', '&', ';', '=', '"', '\'', '\\', '+', '^',
+            '@', '$', '%', '<', '>', '(', ')', '|', '&', ';', '=', '"', '\'', '\\', '+', '^', '*',
+            '?', '[', ']', '{', '}', ',',
         ])
         || word.contains("...")
         || PLACEHOLDERS.iter().any(|text| word.contains(text))
-        || word.contains('{') && !word.contains(',');
+        || word.split('/').any(is_example);
 
     (!is_other).then_some(word)
 }
 
-fn is_path(repository: &Repository, folder: &Path, word: &str) -> bool {
-    let name = word
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or(word);
+/// Whether a file or folder is called like one in an example, such as `foo.ts` or `MyApp.tsx`.
+fn is_example(name: &str) -> bool {
+    let mut words = vec![String::new()];
+    let mut after_small = false;
 
+    for character in name.chars() {
+        if !character.is_alphanumeric() || after_small && character.is_uppercase() {
+            words.push(String::new());
+        }
+
+        if character.is_alphanumeric()
+            && let Some(word) = words.last_mut()
+        {
+            word.extend(character.to_lowercase());
+        }
+
+        after_small = character.is_lowercase();
+    }
+
+    words.retain(|word| !word.is_empty());
+
+    words
+        .iter()
+        .any(|word| EXAMPLE_WORDS.contains(&word.as_str()))
+        || words
+            .first()
+            .is_some_and(|word| FIRST_EXAMPLE_WORDS.contains(&word.as_str()))
+}
+
+fn is_path(repository: &Repository, folder: &Path, word: &str) -> bool {
     // `config.toml` can be a file that a program reads elsewhere.
     let Some((first, _)) = word.split_once('/') else {
         return false;
     };
 
     // `example.com/file.md` is an address, and `owner/name.js` a project.
-    let first_exists =
-        is_pattern(first) || folder.join(first).exists() || repository.root.join(first).exists();
+    let first_exists = folder.join(first).exists() || repository.root.join(first).exists();
 
-    if has_file_ending(name) {
+    if has_file_ending(word) {
         return first_exists || SOURCE_FOLDERS.contains(&first);
     }
 
     // `docs/new-page` can be a branch, and `and/or` is text.
-    first_exists && (word.ends_with('/') || is_pattern(name))
+    first_exists && word.ends_with('/')
 }
 
 fn has_file_ending(path: &str) -> bool {
@@ -318,71 +599,81 @@ fn has_file_ending(path: &str) -> bool {
         .is_some_and(|(_, ending)| FILE_ENDINGS.contains(&ending))
 }
 
-fn code_path_exists(repository: &Repository, folder: &Path, word: &str) -> bool {
+/// What a path can be from the root, when it is nowhere. `None` when it is there or may be.
+fn missing_code_path(repository: &Repository, folder: &Path, word: &str) -> Option<Vec<String>> {
     // One that leaves the repository cannot be judged.
-    let Some(own) = repository.relative(folder, word) else {
-        return true;
-    };
+    let own = repository.relative(folder, word)?;
 
     // Documents name files from their own folder and from the root.
     let mut candidates = vec![own];
-    candidates.extend(repository.relative(repository.root(), word));
 
-    if candidates
-        .iter()
-        .any(|path| repository.root.join(path).exists())
+    if let Some(path) = repository.relative(repository.root(), word)
+        && !candidates.contains(&path)
     {
-        return true;
+        candidates.push(path);
     }
 
     let word = word.trim_end_matches('/');
 
-    let found = if is_pattern(word) {
-        repository.entries().is_none_or(|entries| {
-            candidates
-                .iter()
-                .map(String::as_str)
-                .chain([word])
-                .any(|pattern| {
-                    entries
-                        .iter()
-                        .any(|entry| ends_with_pattern(pattern, entry))
-                })
-        })
-    } else {
-        // `src/lib.rs` can be the one of a package that the sentence names.
-        repository.has_ending(word)
+    // `src/lib.rs` can be the one of a package that the sentence names.
+    let is_there = |ending: Option<&str>| {
+        let other = |path: &str| match (ending, path.rsplit_once('.')) {
+            (Some(ending), Some((stem, _))) => format!("{stem}.{ending}"),
+            _ => path.to_string(),
+        };
+
+        candidates
+            .iter()
+            .any(|path| repository.root.join(other(path)).exists())
+            || repository.has_ending(&other(word))
     };
 
-    found || candidates.iter().any(|path| repository.is_generated(path))
+    let sources = SOURCES_OF_SCRIPTS
+        .iter()
+        .find(|(script, _)| {
+            word.rsplit_once('.')
+                .is_some_and(|(_, ending)| ending == *script)
+        })
+        .map_or(&[][..], |(_, sources)| sources);
+
+    let is_found = is_there(None)
+        || sources.iter().any(|source| is_there(Some(source)))
+        || candidates.iter().any(|path| repository.is_elsewhere(path));
+
+    (!is_found).then_some(candidates)
 }
 
-/// The part of a link that names a file, or `None` for an address or a part of the page.
-fn link_path(link: &str) -> Option<String> {
+/// The path of a link as it is written, and from the root. `None` for everything else.
+fn link_path(repository: &Repository, folder: &Path, link: &str) -> Option<(String, String)> {
     let path = link.split(['#', '?']).next().unwrap_or_default();
 
-    // `/docs/` can be a page of a website, and `[text](url)` shows how to write a link.
-    let is_page = path.starts_with('/') && !has_file_ending(path);
+    let is_other = path.is_empty()
+        || path.len() > MAX_LENGTH
+        || path.starts_with("//")
+        || path.contains([':', '<', '>', '{', '}', '$', '*', '\\'])
+        || path.contains("...")
+        || PLACEHOLDERS.iter().any(|text| path.contains(text));
 
-    let is_file = path.contains(['/', '.'])
-        && !is_page
-        && !path.starts_with("//")
-        && !path.contains([':', '<', '>', '{', '}', '$', '*', '\\'])
-        && !path.contains("...")
-        && !PLACEHOLDERS.iter().any(|text| path.contains(text));
+    if is_other {
+        return None;
+    }
 
-    is_file.then(|| decode(path))
-}
+    let path = decode(path);
 
-fn link_exists(repository: &Repository, folder: &Path, link: &str) -> bool {
     // GitHub reads a leading slash from the root of the repository.
-    let relative = match link.strip_prefix('/') {
-        Some(path) => repository.relative(repository.root(), path),
-        None => repository.relative(folder, link),
+    let target = match path.strip_prefix('/') {
+        Some(rest) => repository.relative(repository.root(), rest)?,
+        None => repository.relative(folder, &path)?,
     };
 
-    relative
-        .is_none_or(|path| repository.root.join(&path).exists() || repository.is_generated(&path))
+    // `/docs/` can be a page of a website, `../../issues` one of GitHub, and `[0](a.b)` code.
+    let is_folder = !path.starts_with('/')
+        && path.contains('/')
+        && target
+            .split_once('/')
+            .is_some_and(|(first, _)| repository.root.join(first).exists());
+
+    (has_file_ending(&path) || is_folder).then_some((path, target))
 }
 
 /// Reads `%20` and the like.
@@ -397,7 +688,7 @@ fn decode(path: &str) -> String {
         rest = if code.is_some() { &after[2..] } else { after };
     }
 
-    String::from_utf8_lossy(&bytes).into_owned()
+    String::from_utf8_lossy(&bytes).replace('\0', "")
 }
 
 fn path_code(text: &[u8]) -> Option<u8> {
@@ -406,140 +697,31 @@ fn path_code(text: &[u8]) -> Option<u8> {
     u8::from_str_radix(digits, 16).ok()
 }
 
-fn is_pattern(word: &str) -> bool {
-    word.contains(['*', '?', '[', '{'])
-}
-
-/// Whether a pattern matches an entry, or the end of one from a folder on.
-fn ends_with_pattern(pattern: &str, entry: &str) -> bool {
-    let entry = entry.split('/').collect::<Vec<_>>();
-
-    alternatives(pattern).iter().any(|pattern| {
-        let pattern = pattern.split('/').collect::<Vec<_>>();
-
-        (0..entry.len()).any(|start| matches_folders(&pattern, &entry[start..]))
-    })
-}
-
-/// `src/{a,b}.rs` is `src/a.rs` and `src/b.rs`.
-fn alternatives(pattern: &str) -> Vec<String> {
-    let Some((before, rest)) = pattern.split_once('{') else {
-        return vec![pattern.to_string()];
-    };
-
-    let Some((inside, after)) = rest.split_once('}') else {
-        return vec![pattern.to_string()];
-    };
-
-    inside
-        .split(',')
-        .flat_map(|choice| alternatives(&format!("{before}{choice}{after}")))
-        .collect()
-}
-
-fn matches_folders(pattern: &[&str], entry: &[&str]) -> bool {
-    match (pattern, entry) {
-        ([], []) => true,
-        (["**", rest @ ..], _) => {
-            matches_folders(rest, entry)
-                || !entry.is_empty() && matches_folders(pattern, &entry[1..])
-        }
-        ([first, rest @ ..], [name, names @ ..]) => {
-            let first = first.chars().collect::<Vec<_>>();
-            let name = name.chars().collect::<Vec<_>>();
-
-            matches_name(&first, &name) && matches_folders(rest, names)
-        }
-        _ => false,
-    }
-}
-
-fn matches_name(pattern: &[char], name: &[char]) -> bool {
-    match pattern {
-        [] => name.is_empty(),
-        ['*', rest @ ..] => (0..=name.len()).any(|start| matches_name(rest, &name[start..])),
-        ['?', rest @ ..] => !name.is_empty() && matches_name(rest, &name[1..]),
-        ['[', rest @ ..] => {
-            // `[id].astro` is the name of a file, and `[ab].rs` a pattern.
-            if name.first() == Some(&'[') && matches_name(rest, &name[1..]) {
-                return true;
-            }
-
-            let Some(end) = rest.iter().position(|character| *character == ']') else {
-                return false;
-            };
-
-            !name.is_empty()
-                && in_class(&rest[..end], name[0])
-                && matches_name(&rest[end + 1..], &name[1..])
-        }
-        [first, rest @ ..] => name.first() == Some(first) && matches_name(rest, &name[1..]),
-    }
-}
-
-fn in_class(class: &[char], character: char) -> bool {
-    let (negated, mut class) = match class {
-        ['!' | '^', rest @ ..] => (true, rest),
-        _ => (false, class),
-    };
-
-    let mut found = false;
-
-    while let [first, rest @ ..] = class {
-        if let ['-', last, after @ ..] = rest {
-            found |= (*first..=*last).contains(&character);
-            class = after;
-        } else {
-            found |= *first == character;
-            class = rest;
-        }
-    }
-
-    found != negated
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn patterns_match_files_and_folders() {
-        for (pattern, entry) in [
-            ("src/*.rs", "src/lib.rs"),
-            ("src/*.rs", "crates/one/src/lib.rs"),
-            ("src/**/*.rs", "src/lib.rs"),
-            ("src/**/*.rs", "src/a/b/lib.rs"),
-            ("src/{lib,main}.rs", "src/main.rs"),
-            ("app/[id].astro", "app/[id].astro"),
-            ("src/[a-c]?.rs", "src/b1.rs"),
-            ("packages/*", "packages/one"),
+    fn examples_are_known_by_their_name() {
+        for name in [
+            "foo.test.ts",
+            "FooBar.tsx",
+            "MyComponent.tsx",
+            "my-app",
+            "example.md",
+            "bar.rs",
         ] {
-            assert!(ends_with_pattern(pattern, entry), "{pattern} {entry}");
+            assert!(is_example(name), "{name}");
         }
 
-        for (pattern, entry) in [
-            ("src/*.rs", "src/a/lib.rs"),
-            ("src/*.rs", "src/lib.ts"),
-            ("src/[!a].rs", "src/a.rs"),
-        ] {
-            assert!(!ends_with_pattern(pattern, entry), "{pattern} {entry}");
+        for name in ["nav-bar.tsx", "examples", "mysql.rs", "food.ts"] {
+            assert!(!is_example(name), "{name}");
         }
     }
 
     #[test]
-    fn links_are_decoded_and_addresses_left_out() {
-        assert_eq!(link_path("a%20b.md?x#y").as_deref(), Some("a b.md"));
-        assert_eq!(link_path("100%.md").as_deref(), Some("100%.md"));
-
-        for link in [
-            "https://a.b/c",
-            "mailto:a@b.c",
-            "#part",
-            "//a.b/c",
-            "url",
-            "{{ x.y }}",
-        ] {
-            assert_eq!(link_path(link), None, "{link}");
-        }
+    fn links_are_decoded() {
+        assert_eq!(decode("a%20b.md"), "a b.md");
+        assert_eq!(decode("100%.md"), "100%.md");
     }
 }

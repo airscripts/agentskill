@@ -1,4 +1,6 @@
 //! Looks for the support of commands that a document names.
+use std::cell::OnceCell;
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::markdown::Parts;
@@ -30,38 +32,62 @@ const CARGO_WITHOUT_PROJECT: &[&str] = &[
     "version",
 ];
 
+/// Languages of a block whose lines are commands.
+const SHELLS: &[&str] = &[
+    "bash",
+    "console",
+    "sh",
+    "shell",
+    "shell-session",
+    "shellsession",
+    "terminal",
+    "zsh",
+];
+
 /// The commands of a document that the repository does not support, each once.
 pub(crate) fn unsupported(repository: &Repository, folder: &Path, parts: &Parts) -> Vec<String> {
-    let mut found = Vec::new();
-
     let blocks = parts
         .blocks
         .iter()
-        .filter(|block| matches!(block.language.as_str(), "bash" | "sh"))
+        .filter(|block| SHELLS.contains(&block.language.as_str()))
         .flat_map(|block| simple_lines(&block.lines));
 
-    for command in parts.code.iter().map(String::as_str).chain(blocks) {
-        let Some(words) = simple_command(command) else {
-            continue;
-        };
+    let make = OnceCell::new();
+    let mut seen = HashSet::new();
 
-        let command = words.join(" ");
+    parts
+        .code
+        .iter()
+        .map(String::as_str)
+        .chain(blocks)
+        .filter_map(simple_command)
+        .filter(|words| matches!(words[0], "make" | "cargo"))
+        .filter(|words| seen.insert(words.join(" ")))
+        .filter(|words| {
+            if words[0] == "cargo" {
+                return !is_supported_by_cargo(repository, words[1]);
+            }
 
-        if !found.contains(&command) && !is_supported(repository, folder, &words) {
-            found.push(command);
-        }
-    }
-
-    found
+            // An option can name another folder or file.
+            !words[1..].iter().any(|word| word.starts_with('-'))
+                && !make
+                    .get_or_init(|| Make::read(repository, folder))
+                    .supports(&words[1..])
+        })
+        .map(|words| words.join(" "))
+        .collect()
 }
 
 /// The lines of a script up to the first one after which the folder or the meaning is unclear.
 fn simple_lines(lines: &[String]) -> impl Iterator<Item = &str> {
     let mut continued = false;
+    let has_prompt = lines.iter().any(|line| line.trim_start().starts_with("$ "));
 
     lines
         .iter()
         .map(|line| line.trim())
+        // Beside lines with a prompt, the others are what the commands print.
+        .filter(move |line| !has_prompt || line.starts_with("$ "))
         .take_while(|line| {
             let first = line.trim_start_matches("$ ").split_whitespace().next();
 
@@ -89,44 +115,77 @@ fn simple_command(command: &str) -> Option<Vec<&str>> {
     (is_simple && words.len() > 1).then_some(words)
 }
 
-fn is_supported(repository: &Repository, folder: &Path, words: &[&str]) -> bool {
-    match words[0] {
-        "make" => {
-            // An option can name another folder or file.
-            words[1..].iter().any(|word| word.starts_with('-'))
-                || make_targets_exist(repository, folder, &words[1..])
-        }
-        "cargo" => {
-            words[1].starts_with(['-', '+'])
-                || CARGO_WITHOUT_PROJECT.contains(&words[1])
-                || repository.has_ending("Cargo.toml")
-        }
-        _ => true,
-    }
+fn is_supported_by_cargo(repository: &Repository, command: &str) -> bool {
+    command.starts_with(['-', '+'])
+        || CARGO_WITHOUT_PROJECT.contains(&command)
+        || repository.has_ending("Cargo.toml")
 }
 
-fn make_targets_exist(repository: &Repository, folder: &Path, targets: &[&str]) -> bool {
-    // A nested document can mean its own Makefile or the one at the root.
-    [folder, repository.root()].into_iter().any(|folder| {
-        if MAKEFILE_SOURCES
-            .iter()
-            .any(|name| folder.join(name).exists())
-        {
-            return true;
+/// What the Makefiles of a repository offer to a document.
+enum Make<'a> {
+    /// It cannot be told from the files.
+    Unknown,
+    Known {
+        targets: HashSet<String>,
+        folders: [&'a Path; 2],
+    },
+}
+
+impl<'a> Make<'a> {
+    fn read(repository: &'a Repository, folder: &'a Path) -> Self {
+        // A nested document can mean its own Makefile or the one at the root.
+        let folders = [folder, repository.root()];
+        let mut targets = HashSet::new();
+        let mut is_near = false;
+
+        for folder in folders {
+            if MAKEFILE_SOURCES
+                .iter()
+                .any(|name| folder.join(name).exists())
+            {
+                return Self::Unknown;
+            }
+
+            let content = MAKEFILES
+                .iter()
+                .find_map(|name| std::fs::read_to_string(folder.join(name)).ok());
+
+            if let Some(content) = content {
+                let Some(found) = read_targets(&content) else {
+                    return Self::Unknown;
+                };
+
+                is_near = true;
+                targets.extend(found);
+            }
         }
 
-        let content = MAKEFILES
-            .iter()
-            .find_map(|name| std::fs::read_to_string(folder.join(name)).ok());
+        // The sentence can say in which other folder the command runs.
+        let others = repository.files_named(MAKEFILES);
 
-        content.is_some_and(|content| {
-            read_targets(&content).is_none_or(|known| {
-                targets.iter().all(|target| {
-                    known.iter().any(|name| name == target) || folder.join(target).exists()
-                })
-            })
-        })
-    })
+        if !is_near && !others.is_empty() {
+            return Self::Unknown;
+        }
+
+        targets.extend(
+            others
+                .iter()
+                .filter_map(|path| read_targets(&std::fs::read_to_string(path).ok()?))
+                .flatten(),
+        );
+
+        Self::Known { targets, folders }
+    }
+
+    fn supports(&self, wanted: &[&str]) -> bool {
+        match self {
+            Self::Unknown => true,
+            Self::Known { targets, folders } => wanted.iter().all(|target| {
+                targets.contains(*target)
+                    || folders.iter().any(|folder| folder.join(target).exists())
+            }),
+        }
+    }
 }
 
 /// The targets of a Makefile, or `None` when reading it is not enough to know them.

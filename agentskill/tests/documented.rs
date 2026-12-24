@@ -150,7 +150,7 @@ fn root_documents_are_checked_as_documented() {
     let missing = &["error missing_path"];
 
     assert_findings("path", &root("`src/gone.txt`"), missing, missing);
-    assert_findings("pattern", &root("`src/*.rs`"), missing, missing);
+    assert_findings("pattern", &root("`src/*.rs`"), &[], &[]);
     assert_findings("name", &root("`gone.yml`"), &[], &[]);
     assert_findings("link", &root("[text](src/gone.rs)"), missing, missing);
     assert_findings("link to a name", &root("[text](gone.md)"), missing, missing);
@@ -475,10 +475,22 @@ fn full_repository(text: &str) -> TempDir {
         ),
         ("docs/a b.md", "Text.\n".to_string()),
         ("packages/one/src/lib.rs", "Text.\n".to_string()),
+        ("packages/one/src/view.tsx", "Text.\n".to_string()),
+        ("src/index.ts", "Text.\n".to_string()),
+        (
+            ".gitmodules",
+            "[submodule \"zlib\"]\n\tpath = third_party/zlib\n\turl = ../zlib\n".to_string(),
+        ),
+        ("third_party/README.md", "Text.\n".to_string()),
         ("packages/one/README.md", "Text.\n".to_string()),
         ("site/pages/[id].astro", "Text.\n".to_string()),
         ("src/main.rs", "fn main() {}\n".to_string()),
     ]);
+
+    #[cfg(unix)]
+    for link in ["linked", "packages/linked"] {
+        std::os::unix::fs::symlink(folder.path().join("docs"), folder.path().join(link)).unwrap();
+    }
 
     let status = Command::new("git")
         .args(["init", "--quiet"])
@@ -493,9 +505,16 @@ fn full_repository(text: &str) -> TempDir {
 #[test]
 fn correct_documents_have_no_findings() {
     for text in [
-        // Patterns that match.
-        "`src/*.rs` `**/*.rs` `src/{main,lib}.rs` `packages/*/README.md` `packages/*` `*.rs`",
-        "`site/pages/[id].astro` `site/pages/*.astro` `*.none` `src/[lm]ain.rs`",
+        // Patterns, whether something matches or must not be there.
+        "`src/*.rs` `src/{main,lib}.rs` `packages/*/README.md` `packages/*` `*.rs`",
+        "Never commit `**/*.pem`. No `src/**/*.js`. `docs/{one,two}.md` `src/[ab].ts`",
+        "`site/pages/[id].astro` `site/pages/[gone].astro`",
+        // Examples.
+        "`src/foo.test.ts` `src/FooBar.tsx` `src/MyComponent.tsx` `docs/example.md` `src/your-app/`",
+        // Submodules that are not there, links to folders, and imports.
+        "`third_party/zlib/zlib.h` `third_party/zlib/gone/` [a](third_party/zlib/zlib.h)",
+        "`linked/one/gone.md` `packages/linked/gone.md` [a](linked/gone.md)",
+        "`src/index.js` `./src/index.js` `one/src/view.jsx`",
         // Files from the root, from a package, and by their name.
         "`src/main.rs` `./src/main.rs` `src/main.rs:12` `src/lib.rs` `one/src/` `README.md`",
         // Words that are no paths.
@@ -511,10 +530,12 @@ fn correct_documents_have_no_findings() {
         // Links.
         "[a](src/main.rs#L1) [b](<docs/a b.md>) [c](docs/a%20b.md) [d](/src/main.rs) [e](#part) [f](/docs/) [g](../../v/vX.Y.Z/a.sh)",
         "[a](https://example.com/a.md) [b](mailto:a@example.com) [c](../../issues) [d](url)",
+        "[b]: <docs/a b.md>\n[Note]: e.g. use tabs\n\nCall handlers[0](req.body) or sums[i](a/b).",
         "[a]: src/main.rs\n\n![b](docs/) <!-- [c](gone.md) `src/gone.rs` -->",
         // Code that is no fact.
         "`test.skip` `language.id` `configuration.json` `tool.name` `[tool.ruff.lint]`",
         // Commands.
+        "```console\n$ make test\nmake gone\n```",
         "`make test` `make build` `make src` `make -C site gone` `make test NAME=x`",
         "`make gone && make other` `make $NAME` `cargo install a` `make`",
         "```sh\nmake build # all\necho gone | make -\ncd site\nmake gone\n```",
@@ -537,8 +558,10 @@ fn wrong_documents_have_findings() {
         "`src/gone.rs`",
         "`src/gone.rs:12`",
         "`src/gone/`",
-        "`src/*.ts`",
-        "`docs/{one,two}.md`",
+        "`src/gone.hbs`",
+        "`src/gone.ipynb`",
+        "`src/gone.js`",
+        "[b]: <docs/my file.md>",
         "`tests/gone.rs`",
         "`../src/main.rs` [a](packages/one/gone.md)",
         "[a](lib.rs)",
@@ -547,6 +570,9 @@ fn wrong_documents_have_findings() {
         "[a]: docs/gone.md",
         "`make gone`",
         "```sh\n$ make gone\n```",
+        "```shell\nmake gone\n```",
+        "```console\n$ make gone\nDone.\n```",
+        "> ```bash\n> make gone\n> ```",
         "`make build gone`",
         "`test.command.9`",
         "`tool.none.x`",
@@ -615,4 +641,102 @@ fn a_nested_document_names_files_and_targets_of_the_root_too() {
 
     assert_eq!(issue["kind"], "missing_path", "{report}");
     assert_eq!(issue["document"], API);
+}
+
+#[test]
+fn a_nested_document_can_link_to_pages_of_github() {
+    let folder = repository(&[
+        ("AGENTS.md", document("Text.")),
+        ("packages/api/package.json", "{}\n".to_string()),
+        (
+            API,
+            nested("[i](../../issues) [p](../../pulls/) [a](../web/gone/)"),
+        ),
+    ]);
+
+    let (_, report) = run(folder.path(), &["validate"]);
+
+    assert_eq!(findings(&report), ["error missing_path"]);
+    assert_eq!(report["findings"][0]["path"], "../web/gone/");
+}
+
+#[test]
+fn a_makefile_elsewhere_gives_no_finding() {
+    // The folder with the Makefile could have guidance of its own.
+    let candidate = ["info missing_scoped_document"];
+
+    for text in ["`make it` work", "`make gone`"] {
+        let folder = repository(&[
+            ("AGENTS.md", document(text)),
+            ("backend/Makefile", "test:\n\ttrue\n".to_string()),
+        ]);
+
+        let (_, report) = run(folder.path(), &["validate"]);
+
+        assert_eq!(findings(&report), candidate, "{text}");
+    }
+
+    let folder = repository(&[
+        ("AGENTS.md", document("In `backend/`: `make deep`.")),
+        ("Makefile", "test:\n\ttrue\n".to_string()),
+        ("backend/Makefile", "deep:\n\ttrue\n".to_string()),
+    ]);
+
+    assert_eq!(findings(&run(folder.path(), &["validate"]).1), candidate);
+}
+
+/// Documents come from strangers, in CI too. Each of these once took from seconds to minutes, or
+/// could, and one ended the program.
+#[test]
+fn hostile_lines_take_no_time() {
+    let many = 200_000;
+    let backticks = (1..600)
+        .map(|length| "`".repeat(length) + "a")
+        .collect::<String>();
+    let numbered = |text: fn(usize) -> String| (0..3_000).map(text).collect::<String>();
+
+    let lines = [
+        ("groups", format!("`src/{}.rs`", "{a,b}".repeat(18))),
+        ("stars", format!("`src/{}b.rs`", "*a".repeat(16))),
+        ("only stars", format!("`src/{}`", "*".repeat(many))),
+        ("open groups", format!("`src/{}.rs`", "{".repeat(many))),
+        ("open links", "[a](".repeat(many)),
+        ("open targets", "[a](<".repeat(many)),
+        ("open titles", "[a](b \"".repeat(many)),
+        ("parentheses", format!("[a]({}", "(".repeat(many))),
+        ("open definitions", "[a]:<\n".repeat(many)),
+        ("comments", "<!--".repeat(many)),
+        ("backticks", backticks),
+        ("quotes", ">".repeat(many)),
+        ("folders", format!("`src/{}gone.rs`", "a/".repeat(many))),
+        ("parents", format!("[a]({}gone.rs)", "../".repeat(many))),
+        (
+            "paths",
+            numbered(|number| format!("`src/gone_{number}.rs` ")),
+        ),
+        (
+            "links",
+            numbered(|number| format!("[a](docs/gone_{number}.md) ")),
+        ),
+        (
+            "commands",
+            numbered(|number| format!("`make gone_{number}` ")),
+        ),
+    ];
+
+    for (name, line) in lines {
+        let folder = full_repository(&line);
+        let start = std::time::Instant::now();
+        let (status, report) = run(folder.path(), &["validate"]);
+        let time = start.elapsed();
+
+        println!("{name}: {time:?}");
+        assert!((0..=1).contains(&status), "{name}: {status}");
+        assert!(report.is_object(), "{name}");
+        assert!(time.as_secs() < 10, "{name}: {time:?}");
+
+        if matches!(name, "paths" | "links" | "commands") {
+            assert!(findings(&report).len() >= 3_000, "{name}");
+        }
+    }
 }
