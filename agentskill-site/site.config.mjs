@@ -1,7 +1,2 @@
-/**
- * The address of the site, and the only place to change it.
- *
- * PLACEHOLDER: the address has not been chosen yet. A name under `.invalid` can never exist, and
- * `scripts/check-address.mjs` refuses to deploy it.
- */
-export const siteUrl = "https://agentskill.invalid";
+/** The address of the website. The build puts it into links, the sitemap, and previews of shared links. */
+export const siteUrl = "https://agentskill.airscript.it";
