@@ -13,24 +13,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
-    container:
-      image: rust:1.89-bookworm
-
     steps:
       - uses: actions/checkout@v7
         name: Checkout Code
 
-      - run: cargo build --release --locked
+      - uses: dtolnay/rust-toolchain@1.89
+        name: Install Rust Toolchain
+
+      # A release builds its Linux programs in the same way, so a fault shows before the tag.
+      - run: bash agentskill-scripts/build-linux.sh x86_64-unknown-linux-gnu
         name: Build Release Binaries
 
-      - run: target/release/agentskill --help
+      - run: target/x86_64-unknown-linux-gnu/release/agentskill --help
         name: Test agentskill CLI
 
-      - run: target/release/agsk --version
+      - run: target/x86_64-unknown-linux-gnu/release/agsk --version
         name: Test agsk CLI
 
-      - run: target/release/agentskill analyze agentskill-skill/examples/python --pretty
+      - run: target/x86_64-unknown-linux-gnu/release/agentskill analyze agentskill-skill/examples/python --pretty
         name: Test Analyze
 
-      - run: target/release/agentskill evidence agentskill-skill/examples/python --pretty
+      - run: target/x86_64-unknown-linux-gnu/release/agentskill evidence agentskill-skill/examples/python --pretty
         name: Test Evidence
