@@ -47,6 +47,7 @@ fn run_with_data(
         let mut edges = Vec::new();
         let mut parse_errors = Vec::new();
 
+        let patterns = import_patterns(language.id);
         let module_index = build_module_index(language.id, &language_files);
         let go_module = if language.id == "go" {
             read_go_module(root)
@@ -63,7 +64,7 @@ fn run_with_data(
             }
 
             for (line_number, line) in source.lines().enumerate() {
-                for import in imports_for(language.id, line) {
+                for import in imports_in(&patterns, line) {
                     let Some(target) = resolve_target(
                         language.id,
                         &import,
@@ -186,7 +187,9 @@ fn build_module_index<'a>(
     index
 }
 
-fn imports_for(language: &str, line: &str) -> Vec<String> {
+/// The patterns for the imports of a language. Compiling one takes far longer than using it on
+/// a line, so this is done once for all files.
+fn import_patterns(language: &str) -> Vec<Regex> {
     let patterns: &[&str] = match language {
         "python" => &[r"^\s*from\s+([^\s]+)\s+import", r"^\s*import\s+([^\s,]+)"],
         "typescript" | "javascript" => &[
@@ -241,10 +244,20 @@ fn imports_for(language: &str, line: &str) -> Vec<String> {
         _ => &[],
     };
 
+    patterns.iter().map(|pattern| compile(pattern)).collect()
+}
+
+fn compile(pattern: &str) -> Regex {
+    #[cfg(test)]
+    tests::COMPILED.with(|count| count.set(count.get() + 1));
+
+    Regex::new(pattern).expect("valid import regex")
+}
+
+fn imports_in(patterns: &[Regex], line: &str) -> Vec<String> {
     patterns
         .iter()
-        .filter_map(|pattern| Regex::new(pattern).ok())
-        .filter_map(|regex| regex.captures(line).and_then(|capture| capture.get(1)))
+        .filter_map(|pattern| pattern.captures(line).and_then(|capture| capture.get(1)))
         .map(|value| value.as_str().trim().to_string())
         .collect()
 }
@@ -537,7 +550,48 @@ fn detect_monorepo_boundaries(root: &Path) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::imports_for;
+    use std::cell::Cell;
+    use std::fs;
+
+    use super::{import_patterns, imports_in, run};
+
+    thread_local! {
+        pub(super) static COMPILED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn imports_for(language: &str, line: &str) -> Vec<String> {
+        imports_in(&import_patterns(language), line)
+    }
+
+    #[test]
+    fn every_language_has_valid_patterns() {
+        for language in agentskill_core::language::LANGUAGES {
+            import_patterns(language.id);
+        }
+    }
+
+    #[test]
+    fn more_code_compiles_no_more_patterns() {
+        let compiled = |files: usize, lines: usize| {
+            let folder = tempfile::tempdir().unwrap();
+
+            for file in 0..files {
+                let path = folder.path().join(format!("file{file}.rs"));
+
+                fs::write(path, "use crate::file0;\n".repeat(lines)).unwrap();
+            }
+
+            let before = COMPILED.get();
+
+            run(folder.path().to_str().unwrap(), None).unwrap();
+            COMPILED.get() - before
+        };
+
+        let small = compiled(1, 1);
+
+        assert!(small > 0);
+        assert_eq!(compiled(10, 100), small);
+    }
 
     #[test]
     fn parses_javascript_imports() {
