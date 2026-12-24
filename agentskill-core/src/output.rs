@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -48,6 +49,21 @@ pub fn validate_out_path(out: &str) -> Result<PathBuf> {
     Ok(std::env::current_dir()?.join(relative))
 }
 
+// A reader that stops early, such as `head`, closes the pipe. That is its choice and no
+// failure, while `print!` would panic on it.
+fn write_to_stdout(text: &str) -> Result<()> {
+    let mut stdout = std::io::stdout().lock();
+
+    let written = stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush());
+
+    match written {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
 pub fn write_value(value: &Value, pretty: bool, out: Option<&str>) -> Result<()> {
     let text = pretty_json(value, pretty) + "\n";
 
@@ -61,10 +77,6 @@ pub fn write_value(value: &Value, pretty: bool, out: Option<&str>) -> Result<()>
 
             Ok(())
         }
-        None => {
-            print!("{text}");
-
-            Ok(())
-        }
+        None => write_to_stdout(&text),
     }
 }

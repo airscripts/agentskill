@@ -141,3 +141,28 @@ fn help_describes_every_argument() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_reader_that_stops_early_causes_no_panic() {
+    use std::process::Stdio;
+
+    let example = format!(
+        "{}/../agentskill-skill/examples/rust",
+        env!("CARGO_MANIFEST_DIR")
+    );
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agentskill"))
+        .args(["scan", &example, "--pretty"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    drop(child.stdout.take());
+
+    let output = child.wait_with_output().unwrap();
+
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
+    assert_eq!(output.status.code(), Some(0));
+}

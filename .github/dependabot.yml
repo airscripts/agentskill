@@ -1,0 +1,14 @@
+# Actions are pinned to a commit, so something has to move the pins: one weekly pull request
+# for minor and patch releases, and one of its own for each major release.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+
+    schedule:
+      interval: weekly
+
+    groups:
+      actions:
+        update-types: [minor, patch]

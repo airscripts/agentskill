@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Findings in nested documents name the document with its folder.
 - Names without a folder, such as `config.toml`, and paths inside longer commands and
   blocks of code are no longer checked.
+- Git evidence (`revision`, `dirty`, and the `git` analyzer) needs Git 2.31 or newer, and a
+  repository that keeps its Git folder or its objects elsewhere reports none: a clone made
+  with `--separate-git-dir`, `--reference`, or `--shared`, a `.git` that is a link, and a
+  bare repository. Linked worktrees and submodules still work.
+- `dirty` no longer counts changes inside a submodule, only a moved commit. With a content
+  filter that the repository itself defines, such as git-crypt, a file can count as changed
+  until the next `git status` of the user.
 
 ### Fixed
 
@@ -44,11 +51,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed a warning about `agentskill` commands in repositories without a
   `Cargo.toml`.
 - Added the missing descriptions of arguments and options to the help.
+- Fixed a crash on repositories with an import chain thousands of files long.
+- Fixed a panic when the reader of the output stops early, as `head` does.
 
 ### Security
 
 - Updated `serde_json`, which could overflow the stack on hostile input, and every other
   dependency with a known advisory.
+- Git commands that run inside a scanned repository no longer start the programs that the
+  repository's own Git configuration names (file system monitor, content filters, signature
+  checker, remote transports). A folder shaped like a bare repository is not taken for one,
+  a pointer to the Git folder or the objects of another repository is not followed, and a
+  Git command that does not end is stopped after a minute.
+- Files read by name, such as `agentskill.toml`, formatter and linter settings, `Makefile`,
+  and the `AGENTS.md` documents, must be regular files inside the repository and are read up
+  to a size limit. A link that leads outside is ignored, or reported as invalid for
+  `agentskill.toml`.
+- `validate` and `drift` follow a path that a document names only up to where it leaves the
+  repository, and never tell whether something outside exists.
+- The search for project marker files follows no links and stops at 32 levels.
+- Workflow actions are pinned to commits, and the tools that CI installs are pinned and
+  checked.
 
 ## [2.1.0] - 2026-09-01
 

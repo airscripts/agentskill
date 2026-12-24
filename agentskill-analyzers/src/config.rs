@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use agentskill_core::{Result, error::validate_repo, fs::collect_files};
+use agentskill_core::fs::{collect_files, read_repo_text};
+use agentskill_core::{Result, error::validate_repo};
 use serde_json::{Map, Value, json};
 
 const PRETTIER_FILES: &[&str] = &[
@@ -26,6 +27,7 @@ const ESLINT_FILES: &[&str] = &[
 ];
 
 const MAX_CONFIG_READ_BYTES: usize = 32_000;
+const MAX_MARKER_SEARCH_DEPTH: usize = 32;
 
 pub fn run(repo: &str) -> Result<Value> {
     let root = validate_repo(repo)?;
@@ -686,27 +688,41 @@ fn source_roots(root: &Path, names: &[&str]) -> Vec<String> {
 
 fn root_files_matching(root: &Path, suffixes: &[&str]) -> Vec<String> {
     let mut matches = Vec::new();
-    collect_matching_files(root, suffixes, &mut matches);
+    collect_matching_files(root, suffixes, 0, &mut matches);
 
     matches.sort();
     matches.dedup();
     matches
 }
 
-fn collect_matching_files(directory: &Path, suffixes: &[&str], matches: &mut Vec<String>) {
+fn collect_matching_files(
+    directory: &Path,
+    suffixes: &[&str],
+    depth: usize,
+    matches: &mut Vec<String>,
+) {
+    if depth > MAX_MARKER_SEARCH_DEPTH {
+        return;
+    }
+
     let Ok(entries) = directory.read_dir() else {
         return;
     };
 
     for entry in entries.flatten() {
-        let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
 
-        if path.is_dir() {
+        // The type of the entry itself, not of what a link points at: a link to a parent
+        // makes the walk endless, and a link to another folder lists names from outside.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+
+        if kind.is_dir() {
             if !name.starts_with('.') {
-                collect_matching_files(&path, suffixes, matches);
+                collect_matching_files(&entry.path(), suffixes, depth + 1, matches);
             }
-        } else if path.is_file() && suffixes.iter().any(|suffix| name.ends_with(suffix)) {
+        } else if kind.is_file() && suffixes.iter().any(|suffix| name.ends_with(suffix)) {
             matches.push(name);
         }
     }
@@ -735,11 +751,7 @@ fn tool(name: &str, config_file: &str, settings: Value) -> Value {
 }
 
 fn read(root: &Path, name: &str) -> String {
-    std::fs::read(root.join(name))
-        .map(|bytes| {
-            String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_CONFIG_READ_BYTES)]).into_owned()
-        })
-        .unwrap_or_default()
+    read_repo_text(root, &root.join(name), MAX_CONFIG_READ_BYTES).unwrap_or_default()
 }
 
 fn parse_json(content: &str) -> Value {

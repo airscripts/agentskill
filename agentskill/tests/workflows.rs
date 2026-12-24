@@ -118,10 +118,11 @@ fn drift_action_and_workflow_keep_the_release_contract() {
             .contains("git jq")
     );
 
-    assert_eq!(
-        workflow["jobs"]["drift"]["steps"][4]["uses"],
-        "actions/upload-artifact@v7"
-    );
+    let upload = workflow["jobs"]["drift"]["steps"][4]["uses"]
+        .as_str()
+        .unwrap();
+
+    assert!(upload.starts_with("actions/upload-artifact@"));
 
     assert_eq!(
         workflow["jobs"]["drift"]["steps"][4]["with"]["path"],

@@ -3,6 +3,8 @@ use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::path::Path;
 
+use agentskill_core::fs::MAX_FILE_BYTES;
+
 use crate::markdown::Parts;
 use crate::paths::Repository;
 
@@ -127,6 +129,7 @@ enum Make<'a> {
     Unknown,
     Known {
         targets: HashSet<String>,
+        repository: &'a Repository,
         folders: [&'a Path; 2],
     },
 }
@@ -141,17 +144,18 @@ impl<'a> Make<'a> {
         for folder in folders {
             if MAKEFILE_SOURCES
                 .iter()
-                .any(|name| folder.join(name).exists())
+                .any(|name| repository.has(&folder.join(name)))
             {
                 return Self::Unknown;
             }
 
-            let content = MAKEFILES
+            let makefile = MAKEFILES
                 .iter()
-                .find_map(|name| std::fs::read_to_string(folder.join(name)).ok());
+                .map(|name| folder.join(name))
+                .find(|path| repository.has(path));
 
-            if let Some(content) = content {
-                let Some(found) = read_targets(&content) else {
+            if let Some(makefile) = makefile {
+                let Some(found) = targets_of(repository, &makefile) else {
                     return Self::Unknown;
                 };
 
@@ -170,22 +174,42 @@ impl<'a> Make<'a> {
         targets.extend(
             others
                 .iter()
-                .filter_map(|path| read_targets(&std::fs::read_to_string(path).ok()?))
+                .filter_map(|path| targets_of(repository, path))
                 .flatten(),
         );
 
-        Self::Known { targets, folders }
+        Self::Known {
+            targets,
+            repository,
+            folders,
+        }
     }
 
     fn supports(&self, wanted: &[&str]) -> bool {
         match self {
             Self::Unknown => true,
-            Self::Known { targets, folders } => wanted.iter().all(|target| {
+            Self::Known {
+                targets,
+                repository,
+                folders,
+            } => wanted.iter().all(|target| {
                 targets.contains(*target)
-                    || folders.iter().any(|folder| folder.join(target).exists())
+                    || folders
+                        .iter()
+                        .any(|folder| repository.has(&folder.join(target)))
             }),
         }
     }
+}
+
+/// The targets of a Makefile in the repository, or `None` when they cannot be known: it leads
+/// outside, or it is longer than what is read of a file.
+fn targets_of(repository: &Repository, path: &Path) -> Option<Vec<String>> {
+    let content = repository.read(path).ok()?;
+
+    (content.len() < MAX_FILE_BYTES)
+        .then(|| read_targets(&content))
+        .flatten()
 }
 
 /// The targets of a Makefile, or `None` when reading it is not enough to know them.
