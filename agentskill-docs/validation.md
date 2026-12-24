@@ -78,9 +78,10 @@ an `index.ts`, `index.tsx`, or `index.jsx`, as in an import.
 
 There is no finding for these, because they can be right:
 
-- Files that Git ignores, or when Git cannot tell, and everything in folders that
-  tools fill, such as `target`, `dist`, `vendor`, and `node_modules`.
-- Paths in a submodule, or with the name of a linked folder in them.
+- Files that Git ignores, and everything in folders that tools fill, such as
+  `target`, `dist`, `vendor`, and `node_modules`. When Git fails, its ignored files are
+  reported like all others.
+- Paths in a submodule, in another repository below this one, or in a linked folder.
 - Paths that leave the repository, or start with `/` or `~` between backticks.
 - Patterns such as `src/**/*.js`, whether a file matches or not. A rule often names
   what must not be there.
@@ -93,6 +94,10 @@ There is no finding for these, because they can be right:
   and `example.com/file.md`. A program can write the first one somewhere else.
 - Names without a folder between backticks, such as `config.toml`, for the same
   reason.
+
+Blocks of code are not read for paths, whether they are fenced or indented. As in
+Markdown, a backtick that is never closed ends at the next one in its paragraph or
+item, so a path after it can be missed.
 
 A sentence is not understood: "Do not add `src/utils.rs`" is reported while there is
 no such file. Write a pattern, such as `**/utils.rs`, for what must not be there.

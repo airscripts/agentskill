@@ -29,10 +29,25 @@ pub(crate) fn parts(content: &str) -> Parts {
     let mut text = String::new();
     let mut fence: Option<Fence> = None;
 
+    let mut is_in_list = false;
+
     for line in content.lines() {
         // A block in a list is indented, and one in a quote has a mark before each line.
-        let is_quoted = line.trim_start().starts_with('>');
-        let unquoted = line.trim_start().trim_start_matches(['>', ' ']);
+        let (is_quoted, inside) = unquote(line);
+        let unquoted = inside.trim_start();
+        let is_item = is_list_item(unquoted);
+
+        if fence.is_none() && text.is_empty() && !unquoted.is_empty() {
+            let is_indented = indentation(inside) >= 4;
+
+            // Text in a list is indented as far as a block of code outside of one.
+            if is_indented && !is_in_list {
+                continue;
+            }
+
+            is_in_list = is_item || is_in_list && indentation(inside) > 0;
+        }
+
         let marker = unquoted.chars().next().unwrap_or_default();
         let length = unquoted
             .chars()
@@ -88,13 +103,58 @@ pub(crate) fn parts(content: &str) -> Parts {
         if unquoted.is_empty() {
             read_text(&std::mem::take(&mut text), &mut parts);
         } else {
-            text.push_str(if is_quoted { unquoted } else { line });
+            // Code and links do not reach over an item of a list or a heading either.
+            let is_heading = unquoted.starts_with('#');
+
+            if is_item || is_heading {
+                read_text(&std::mem::take(&mut text), &mut parts);
+                is_in_list |= is_item;
+            }
+
+            text.push_str(inside);
             text.push('\n');
+
+            if is_heading {
+                read_text(&std::mem::take(&mut text), &mut parts);
+            }
         }
     }
 
     read_text(&text, &mut parts);
     parts
+}
+
+/// Whether a line is in a quote, and its text there.
+fn unquote(line: &str) -> (bool, &str) {
+    let mut inside = line;
+    let mut is_quoted = false;
+
+    while let Some(after) = inside.trim_start().strip_prefix('>') {
+        inside = after.strip_prefix(' ').unwrap_or(after);
+        is_quoted = true;
+    }
+
+    (is_quoted, inside)
+}
+
+fn indentation(line: &str) -> usize {
+    line.chars()
+        .take_while(|character| matches!(character, ' ' | '\t'))
+        .map(|character| if character == '\t' { 4 } else { 1 })
+        .sum()
+}
+
+/// Whether a line starts with `- `, `* `, `+ `, `1. `, or `1) `.
+fn is_list_item(line: &str) -> bool {
+    let after = line.strip_prefix(['-', '*', '+']).or_else(|| {
+        let after = line.trim_start_matches(|character: char| character.is_ascii_digit());
+
+        (after.len() < line.len())
+            .then(|| after.strip_prefix(['.', ')']))
+            .flatten()
+    });
+
+    after.is_some_and(|after| after.starts_with([' ', '\t']))
 }
 
 fn read_text(text: &str, parts: &mut Parts) {
@@ -284,6 +344,24 @@ mod tests {
             found.links,
             ["q.md", "docs/my file.md", "t.md", "y.md", "z.md"]
         );
+    }
+
+    #[test]
+    fn indented_code_is_no_text() {
+        let found = parts(
+            "    [a](a.md)\n\n# Title\n    `b`\n\nText\n    [c](c.md)\n\n>     [d](d.md)\n\n\
+             - Item\n\n    [e](e.md)\n\n1. Item\n   - Item\n\n        `f`\n\nText.\n\n\t[g](g.md)\n",
+        );
+
+        assert_eq!(found.links, ["c.md", "e.md"]);
+        assert_eq!(found.code, ["f"]);
+    }
+
+    #[test]
+    fn an_open_backtick_ends_with_its_item() {
+        let found = parts("- An open ` here.\n- Then `code`.\n# A ` title\nAnd `more`.\n");
+
+        assert_eq!(found.code, ["code", "more"]);
     }
 
     #[test]

@@ -244,15 +244,15 @@ const MAX_ENTRIES: usize = 100_000;
 struct Listing {
     /// Their paths, by the last part.
     entries: HashMap<String, Vec<String>>,
-    /// The names of links to folders, whose content is not listed.
-    links: HashSet<String>,
+    /// The links to folders, whose content is not listed, in the same way.
+    links: HashMap<String, Vec<String>>,
     count: usize,
 }
 
 pub(crate) struct Repository {
     root: PathBuf,
     listing: OnceCell<Option<Listing>>,
-    submodules: OnceCell<Vec<String>>,
+    submodules: OnceCell<HashSet<String>>,
 }
 
 impl Repository {
@@ -281,8 +281,25 @@ impl Repository {
 
     /// Whether a file or folder somewhere has this path at its end, or may have it.
     pub(crate) fn has_ending(&self, ending: &str) -> bool {
-        self.listing()
-            .is_none_or(|listing| listing.matching(ending).next().is_some())
+        self.listing().is_none_or(|listing| {
+            listing.matching(ending).next().is_some() || self.is_behind_link(listing, ending)
+        })
+    }
+
+    /// Whether `src/a.rs` is in a link such as `crates/src`, whose content is not listed.
+    fn is_behind_link(&self, listing: &Listing, ending: &str) -> bool {
+        folders_of(ending).any(|folder| {
+            let name = folder.rsplit('/').next().unwrap_or(folder);
+            let rest = ending[folder.len()..].trim_start_matches('/');
+
+            listing
+                .links
+                .get(name)
+                .into_iter()
+                .flatten()
+                .filter(|link| link.as_str() == folder || link.ends_with(&format!("/{folder}")))
+                .any(|link| self.root.join(link).join(rest).exists())
+        })
     }
 
     /// The files with one of these names, from the root.
@@ -317,11 +334,12 @@ impl Repository {
         Some(parts.join("/"))
     }
 
-    /// Whether the files of this path can be missing here, and be there for others.
-    fn is_elsewhere(&self, path: &str) -> bool {
-        let submodules = self.submodules.get_or_init(|| {
-            std::fs::read_to_string(self.root.join(".gitmodules"))
-                .unwrap_or_default()
+    /// The folders of other repositories in this one, also without their files.
+    fn submodules(&self) -> &HashSet<String> {
+        self.submodules.get_or_init(|| {
+            let named = std::fs::read_to_string(self.root.join(".gitmodules")).unwrap_or_default();
+
+            let named = named
                 .lines()
                 .filter_map(|line| {
                     line.trim()
@@ -329,41 +347,56 @@ impl Repository {
                         .trim_start()
                         .strip_prefix('=')
                 })
-                .map(|path| path.trim().trim_matches('"').to_string())
-                .collect()
-        });
+                .map(|path| path.trim().trim_matches('"').to_string());
 
-        path.split('/').any(|part| {
-            GENERATED_FOLDERS.contains(&part)
-                || self
-                    .listing()
-                    .is_none_or(|listing| listing.links.contains(part))
-        }) || submodules.iter().any(|module| {
-            path.strip_prefix(module.as_str())
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            // One can be in the index without a line in that file.
+            let index = Command::new("git")
+                .arg("-C")
+                .arg(&self.root)
+                .args(["ls-files", "--stage", "-z"])
+                .stderr(Stdio::null())
+                .output()
+                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+                .unwrap_or_default();
+
+            let linked = index
+                .split('\0')
+                .filter(|entry| entry.starts_with("160000 "))
+                .filter_map(|entry| entry.split_once('\t'))
+                .map(|(_, path)| path.to_string());
+
+            named.chain(linked).collect()
         })
     }
 
-    /// The paths that Git ignores. All of them when Git cannot say it.
+    /// Whether the files of this path can be missing here, and be there for others.
+    fn is_elsewhere(&self, path: &str) -> bool {
+        if path
+            .split('/')
+            .any(|part| GENERATED_FOLDERS.contains(&part))
+        {
+            return true;
+        }
+
+        let Some(listing) = self.listing() else {
+            return true;
+        };
+
+        folders_of(path).any(|folder| {
+            self.submodules().contains(folder)
+                || listing.is_link(folder)
+                || self.root.join(folder).join(".git").exists()
+        })
+    }
+
+    /// The paths that Git ignores. None of them when Git fails, because an error of Git must not
+    /// hide a missing path.
     fn ignored(&self, paths: &[&str]) -> HashSet<String> {
         if paths.is_empty() {
             return HashSet::new();
         }
 
-        if let Some(ignored) = self.ask_git(paths) {
-            return ignored;
-        }
-
-        let has_git = self
-            .root
-            .ancestors()
-            .any(|folder| folder.join(".git").exists());
-
-        paths
-            .iter()
-            .filter(|_| has_git)
-            .map(|path| path.to_string())
-            .collect()
+        self.ask_git(paths).unwrap_or_default()
     }
 
     fn ask_git(&self, paths: &[&str]) -> Option<HashSet<String>> {
@@ -416,7 +449,10 @@ impl Listing {
             }
 
             if kind.is_ok_and(|kind| kind.is_symlink()) && !child.path().is_file() {
-                self.links.insert(name.clone());
+                self.links
+                    .entry(name.clone())
+                    .or_default()
+                    .push(path.clone());
             }
 
             self.entries.entry(name).or_default().push(path.clone());
@@ -430,6 +466,14 @@ impl Listing {
         }
 
         true
+    }
+
+    fn is_link(&self, path: &str) -> bool {
+        let name = path.rsplit('/').next().unwrap_or(path);
+
+        self.links
+            .get(name)
+            .is_some_and(|links| links.iter().any(|link| link == path))
     }
 
     fn matching<'a>(&'a self, ending: &'a str) -> impl Iterator<Item = &'a str> {
@@ -446,6 +490,13 @@ impl Listing {
                     .is_some_and(|before| before.is_empty() || before.ends_with('/'))
             })
     }
+}
+
+/// `a`, `a/b`, and `a/b/c` for `a/b/c`.
+fn folders_of(path: &str) -> impl Iterator<Item = &str> {
+    path.match_indices('/')
+        .map(|(end, _)| &path[..end])
+        .chain([path])
 }
 
 /// The paths that a document names, each once and in their order.
@@ -652,7 +703,8 @@ fn link_path(repository: &Repository, folder: &Path, link: &str) -> Option<(Stri
         || path.starts_with("//")
         || path.contains([':', '<', '>', '{', '}', '$', '*', '\\'])
         || path.contains("...")
-        || PLACEHOLDERS.iter().any(|text| path.contains(text));
+        || PLACEHOLDERS.iter().any(|text| path.contains(text))
+        || path.split('/').any(is_example);
 
     if is_other {
         return None;
