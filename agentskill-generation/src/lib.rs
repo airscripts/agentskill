@@ -5,6 +5,7 @@ use agentskill_analyzers::run_evidence;
 use agentskill_core::config::{RepositoryConfig, SignatureMode, load as load_config};
 use agentskill_core::document::{normalize_section_name, parse};
 use agentskill_core::error::{AgentskillError, Result, validate_repo};
+use agentskill_core::fs::{MAX_FILE_BYTES, read_repo_text};
 use serde_json::{Value, json};
 
 mod signature;
@@ -132,7 +133,7 @@ fn validate_root_with_mode(repo: &str, mode: SignatureMode) -> Result<Value> {
             &mut findings,
         )?;
 
-        let content = read_document(&operational)?;
+        let content = read_document(&root, &operational)?;
         let tokens = approximate_tokens(&content);
 
         if tokens > OPERATIONAL_TOKEN_HARD_LIMIT {
@@ -195,7 +196,7 @@ fn validate_root_with_mode(repo: &str, mode: SignatureMode) -> Result<Value> {
         .into_iter()
         .filter(|path| path.is_file())
     {
-        let content = read_document(path)?;
+        let content = read_document(&root, path)?;
         let display = display_path(&root, path);
 
         if let Some(evidence) = evidence.as_ref() {
@@ -289,7 +290,7 @@ fn drift_root_with_mode(repo: &str, mode: SignatureMode) -> Result<Value> {
 
     let documents = [operational, root.join("AGENTS.reference.md")];
     for document in documents.iter().filter(|path| path.is_file()) {
-        let content = read_document(document)?;
+        let content = read_document(&root, document)?;
         let display = display_path(&root, document);
 
         for issue in guidance_issues(&content, &evidence) {
@@ -352,7 +353,7 @@ fn drift_root_with_mode(repo: &str, mode: SignatureMode) -> Result<Value> {
     let mut reference_revision = None;
 
     if reference.is_file() {
-        let reference_content = read_document(&reference)?;
+        let reference_content = read_document(&root, &reference)?;
         reference_version = provenance_field(&reference_content, "agentskill version:");
         reference_revision = provenance_field(&reference_content, "repository revision:");
 
@@ -471,7 +472,7 @@ fn append_scoped_validation(
             continue;
         }
 
-        let content = read_document(&operational)?;
+        let content = read_document(&root, &operational)?;
         let canonical = has_scope_metadata(&content);
         if !canonical {
             warnings.push(format!(
@@ -578,7 +579,7 @@ fn append_scoped_validation(
                 .into_iter()
                 .filter(|document| document.is_file())
             {
-                let content = read_document(&document)?;
+                let content = read_document(&root, &document)?;
                 let display = display_path(&root, &document);
                 for issue in guidance_issues(&content, &evidence) {
                     let message = format!("{}: {}", display.display(), issue.message);
@@ -678,7 +679,7 @@ fn append_scoped_drift(
             continue;
         }
 
-        let operational_content = read_document(&operational)?;
+        let operational_content = read_document(&root, &operational)?;
         if !has_scope_metadata(&operational_content) {
             issues.push(json!({
                 "kind": "legacy_scoped_document",
@@ -700,7 +701,7 @@ fn append_scoped_drift(
             .into_iter()
             .filter(|document| document.is_file())
         {
-            let content = read_document(&document)?;
+            let content = read_document(&root, &document)?;
             let display = display_path(&root, &document);
             for issue in guidance_issues(&content, &evidence) {
                 issues.push(json!({
@@ -824,7 +825,7 @@ fn append_scope_relationship_findings(
         }
 
         let local_path = root.join(path).join("AGENTS.md");
-        let local_rules = managed_rules(&read_document(&local_path)?);
+        let local_rules = managed_rules(&read_document(root, &local_path)?);
         let Some(ancestor) = scope["resolution"]["ancestors"]
             .as_array()
             .into_iter()
@@ -855,7 +856,7 @@ fn append_scope_relationship_findings(
             root.join(ancestor).join("AGENTS.md")
         };
 
-        let ancestor_rules = managed_rules(&read_document(&ancestor_path)?);
+        let ancestor_rules = managed_rules(&read_document(root, &ancestor_path)?);
         for rule in local_rules.intersection(&ancestor_rules) {
             let mut issue = finding(
                 "duplicated_inherited_rule",
@@ -975,7 +976,7 @@ fn validate_markdown(
     warnings: &mut Vec<String>,
     findings: &mut Vec<Value>,
 ) -> Result<()> {
-    let content = read_document(path)?;
+    let content = read_document(root, path)?;
     let document = parse(&content);
     let mut headings = BTreeSet::new();
 
@@ -1094,7 +1095,7 @@ fn validate_provenance(
     errors: &mut Vec<String>,
     findings: &mut Vec<Value>,
 ) -> Result<()> {
-    for issue in provenance_issues(&read_document(path)?) {
+    for issue in provenance_issues(&read_document(root, path)?) {
         let display = display_path(root, path);
         errors.push(format!("{}: {}", display.display(), issue.message));
 
@@ -1230,7 +1231,7 @@ fn command_issues(root: &Path, content: &str) -> Vec<GuidanceIssue> {
 
 fn make_target_exists(root: &Path, target: &str) -> bool {
     ["Makefile", "makefile", "GNUmakefile"].iter().any(|name| {
-        std::fs::read_to_string(root.join(name))
+        read_repo_text(root, &root.join(name), MAX_FILE_BYTES)
             .ok()
             .is_some_and(|content| {
                 content.lines().any(|line| {
@@ -1285,8 +1286,8 @@ fn is_optional_reference(root: &Path, path: &str) -> bool {
     path == "agentskill.toml" && !root.join(path).exists()
 }
 
-fn read_document(path: &Path) -> Result<String> {
-    Ok(std::fs::read_to_string(path)?)
+fn read_document(root: &Path, path: &Path) -> Result<String> {
+    Ok(read_repo_text(root, path, MAX_FILE_BYTES)?)
 }
 
 fn referenced_paths(content: &str) -> Vec<String> {

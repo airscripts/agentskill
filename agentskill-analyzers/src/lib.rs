@@ -2,6 +2,7 @@ mod common;
 pub mod config;
 mod evidence;
 pub mod git;
+mod git_command;
 pub mod graph;
 pub mod measure;
 pub mod scan;

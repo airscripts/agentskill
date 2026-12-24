@@ -23,16 +23,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - YAML configuration files are read by a maintained library written in safe Rust.
 - The Linux binaries run on glibc 2.28 and newer, such as Debian 10 and Ubuntu
   20.04, instead of needing glibc 2.39.
+- Git evidence (`revision`, `dirty`, and the `git` analyzer) needs Git 2.31 or newer, and a
+  repository that keeps its Git folder or its objects elsewhere reports none: a clone made
+  with `--separate-git-dir`, `--reference`, or `--shared`, a `.git` that is a link, and a
+  bare repository. Linked worktrees and submodules still work.
+- `dirty` no longer counts changes inside a submodule, only a moved commit. With a content
+  filter that the repository itself defines, such as git-crypt, a file can count as changed
+  until the next `git status` of the user.
 
 ### Fixed
 
 - Fixed the `drift` and `validate` Actions, which could not install a release
   because they looked for the wrong name in `SHA256SUMS`.
+- Fixed a crash on repositories with an import chain thousands of files long.
+- Fixed a panic when the reader of the output stops early, as `head` does.
 
 ### Security
 
 - Updated `serde_json`, which could overflow the stack on hostile input, and every other
   dependency with a known advisory.
+- Git commands that run inside a scanned repository no longer start the programs that the
+  repository's own Git configuration names (file system monitor, content filters, signature
+  checker, remote transports). A folder shaped like a bare repository is not taken for one,
+  a pointer to the Git folder or the objects of another repository is not followed, and a
+  Git command that does not end is stopped after a minute.
+- Files read by name, such as `agentskill.toml`, formatter and linter settings, `Makefile`,
+  and the `AGENTS.md` documents, must be regular files inside the repository and are read up
+  to a size limit. A link that leads outside is ignored, or reported as invalid for
+  `agentskill.toml`.
+- The search for project marker files follows no links and stops at 32 levels.
+- Workflow actions are pinned to commits, and the tools that CI installs are pinned and
+  checked.
 
 ## [2.1.0] - 2026-09-01
 

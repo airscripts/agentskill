@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::language::{
@@ -33,7 +33,7 @@ const SKIP_DIRS: &[&str] = &[
 ];
 
 const MAX_FILES_TO_PARSE: usize = 10_000;
-const MAX_FILE_BYTES: usize = 1_000_000;
+pub const MAX_FILE_BYTES: usize = 1_000_000;
 
 #[derive(Clone, Debug)]
 pub struct RepoFile {
@@ -70,6 +70,8 @@ impl FileRole {
     }
 }
 
+/// Reads a file that `collect_files` listed, which is never a link. A path built from a
+/// name goes through `read_repo_text` instead.
 pub fn read_text(path: &Path) -> String {
     fs::File::open(path)
         .and_then(|file| {
@@ -79,6 +81,39 @@ pub fn read_text(path: &Path) -> String {
         })
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default()
+}
+
+/// Reads a file that a scanned repository names, for callers that open a path directly
+/// instead of going through `collect_files`.
+///
+/// A repository is untrusted input: a link may point at a file outside it, at a device that
+/// never ends, or at a pipe that never answers. So the path must resolve to a regular file
+/// inside `root`, and at most `limit` bytes are read.
+pub fn read_repo_text(root: &Path, path: &Path, limit: usize) -> io::Result<String> {
+    let resolved = path.canonicalize()?;
+    let resolved_root = root.canonicalize()?;
+
+    if !resolved.starts_with(&resolved_root) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the path leaves the repository",
+        ));
+    }
+
+    if !fs::metadata(&resolved)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the path is not a regular file",
+        ));
+    }
+
+    let mut bytes = Vec::new();
+
+    fs::File::open(&resolved)?
+        .take(limit as u64)
+        .read_to_end(&mut bytes)?;
+
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 pub fn collect_files(repo: &Path) -> Vec<RepoFile> {
