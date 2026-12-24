@@ -617,3 +617,64 @@ mod unix {
         release.assert_nothing_is_left(0);
     }
 }
+
+/// The actions install a release candidate too, whose archives have the number of the final version.
+#[test]
+fn the_actions_install_the_release_they_are_told() {
+    use serde_json::Value;
+
+    for action in ["drift", "validate"] {
+        let release = Release::new();
+        let folder = repository_root().join("agentskill-actions").join(action);
+        let paths = release.folder.path().join("paths");
+
+        let document: Value =
+            serde_saphyr::from_str(&fs::read_to_string(folder.join("action.yml")).unwrap())
+                .unwrap();
+
+        let step = &document["runs"]["steps"][usize::from(cfg!(windows))];
+        let script = step["run"].as_str().unwrap();
+
+        let run = |version: &str| {
+            let mut command = if cfg!(windows) {
+                let mut command = Command::new("pwsh");
+
+                command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+                command
+            } else {
+                let mut command = Command::new("bash");
+
+                command.args(["-e", "-c"]);
+                command
+            };
+
+            command.arg(script);
+
+            release
+                .prepare(command)
+                .env("AGENTSKILL_VERSION", version)
+                .env("GITHUB_ACTION_PATH", &folder)
+                .env("GITHUB_PATH", &paths)
+                .env("RUNNER_TEMP", release.folder.path().join("runner"))
+                .output()
+                .unwrap()
+        };
+
+        let refused = run("");
+
+        assert!(!refused.status.success());
+        assert!(text(&refused.stderr).contains("Agentskill version is required"));
+        assert!(!paths.exists());
+
+        assert_succeeded(&run(&format!("{VERSION}-rc.1")));
+
+        let bin = PathBuf::from(fs::read_to_string(&paths).unwrap().trim());
+
+        for name in PROGRAMS {
+            assert_eq!(
+                fs::read(bin.join(file_name(name))).unwrap(),
+                released_program()
+            );
+        }
+    }
+}

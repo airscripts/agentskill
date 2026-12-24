@@ -36,13 +36,13 @@ fn drift_action_and_workflow_keep_the_release_contract() {
         action["runs"]["steps"][0]["run"]
             .as_str()
             .unwrap()
-            .contains("../shared/install-unix.sh")
+            .contains("../../install.sh")
     );
     assert!(
         action["runs"]["steps"][1]["run"]
             .as_str()
             .unwrap()
-            .contains("../shared/install-windows.ps1")
+            .contains("../../install.ps1")
     );
     assert!(
         action["runs"]["steps"][2]["run"]
@@ -56,17 +56,6 @@ fn drift_action_and_workflow_keep_the_release_contract() {
             .as_str()
             .unwrap()
             .contains("### Agentskill Drift")
-    );
-
-    assert!(
-        fs::read_to_string(root.join("agentskill-actions/shared/install-unix.sh"))
-            .unwrap()
-            .contains("sha256sum --check")
-    );
-    assert!(
-        fs::read_to_string(root.join("agentskill-actions/shared/install-windows.ps1"))
-            .unwrap()
-            .contains("Get-FileHash")
     );
 
     let workflow: Value = serde_saphyr::from_str(

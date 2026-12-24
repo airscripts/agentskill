@@ -15,3 +15,8 @@ action fails when the repository documents are invalid.
 Both actions require a checked-out repository. Release mode requires a pinned
 Agentskill release tag; the repository's own workflow uses source mode to test
 the checked-out CLI without depending on a published release.
+
+A release is installed below `RUNNER_TEMP` by [`install.sh`](../install.sh) or
+[`install.ps1`](../install.ps1), the installers that people use too. A Linux
+runner needs glibc 2.39 or newer for releases up to 2.1.0, such as
+`ubuntu-24.04`, and glibc 2.28 or newer for later ones.
