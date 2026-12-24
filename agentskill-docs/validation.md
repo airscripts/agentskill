@@ -8,7 +8,7 @@ agentskill validate <repo> --pretty
 agentskill drift <repo> --pretty
 ```
 
-| | `validate` | `drift` |
+| Topic | `validate` | `drift` |
 | --- | --- | --- |
 | Question | Is the document correct? | Is it still current? |
 | Findings | Fail the command with exit status `1`. | Are advice, and the exit status stays `0`. |

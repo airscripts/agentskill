@@ -1,23 +1,6 @@
 # CLI Reference
 
-Both `agentskill` and `agsk` expose the same read-only command surface:
-
-```text
-version
-analyze <repo>...
-evidence <repo>
-scopes <repo>
-scan <repo>
-measure <repo>
-config <repo>
-git <repo>
-graph <repo>
-symbols <repo>
-tests <repo>
-validate <repo>
-drift <repo>
-```
-
+Both `agentskill` and `agsk` expose the same read-only commands.
 `agentskill version` prints the same output as `agentskill --version`.
 
 The program never writes or updates `AGENTS.md`. That is the work of your agent,
