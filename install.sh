@@ -63,6 +63,11 @@ main() {
         *) die "AGENTSKILL_PREFIX has to be a full path, and '$prefix' is not." ;;
     esac
 
+    # A slash at the end would hide that the folder is in PATH already.
+    while [ "${prefix%/}" != "$prefix" ]; do
+        prefix=${prefix%/}
+    done
+
     bin="$prefix/bin"
     releases=https://github.com/airscripts/agentskill/releases
 
@@ -86,10 +91,16 @@ main() {
     refuse_other_program agentskill
     refuse_other_program agsk
 
-    folder=$(mktemp -d)
+    temporary=${TMPDIR:-/tmp}
+
+    folder=$(mktemp -d "$temporary/agentskill.XXXXXX" 2>/dev/null) ||
+        die "Cannot create a folder in $temporary. Set TMPDIR to a folder that you can write to, then try again."
+
     new="$bin/.agentskill.$$.new"
     new_alias="$bin/.agsk.$$.new"
+    old_alias="$bin/.agsk.$$.old"
     created=''
+    replacing=''
 
     trap clean_up EXIT
     trap 'exit 130' INT TERM HUP
@@ -125,13 +136,15 @@ main() {
     [ "$actual" = "$expected" ] ||
         die "$archive is not the file that was released, so nothing was installed. Try again."
 
-    tar -xzf "$folder/$archive" -C "$folder"
+    tar -xzf "$folder/$archive" -C "$folder" ||
+        die "Cannot unpack $archive, so nothing was installed. Check that tar and gzip work and that" \
+            "$temporary has space, or set TMPDIR to another folder, then try again."
 
     stage
     check_start "$new"
     check_start "$new_alias"
 
-    { mv -f "$new_alias" "$bin/agsk" && mv -f "$new" "$bin/agentskill"; } || cannot_write
+    replace_programs
 
     info "Installed Agentskill $version in $bin."
     explain_path
@@ -218,6 +231,49 @@ stage() {
     } || cannot_write
 }
 
+# A move replaces a program at once, but there are two of them, and they have to be of one version.
+replace_programs() {
+    if [ -e "$bin/agsk" ] || [ -L "$bin/agsk" ]; then
+        cp -RPp "$bin/agsk" "$old_alias" || cannot_write
+    fi
+
+    replacing=1
+
+    if mv -f "$new_alias" "$bin/agsk" && mv -f "$new" "$bin/agentskill"; then
+        replacing=''
+        return
+    fi
+
+    put_back || exit 2
+    cannot_write
+}
+
+# It also runs when somebody interrupts the moves, so the files say how far they came.
+put_back() {
+    replacing=''
+
+    if [ -e "$new_alias" ] || [ ! -e "$new" ]; then
+        return
+    fi
+
+    if [ -e "$old_alias" ] || [ -L "$old_alias" ]; then
+        if mv -f "$old_alias" "$bin/agsk"; then
+            return
+        fi
+
+        kept=$old_alias
+        old_alias=''
+
+        printf '[ERROR] %s\n' "Only one of the two programs in $bin was replaced: agsk is Agentskill $version, and agentskill is not. The agsk from before is $kept. Check who owns the folder, then try again, or move that file back to $bin/agsk." >&2
+        return 1
+    fi
+
+    if ! rm -f "$bin/agsk"; then
+        printf '[ERROR] %s\n' "Only one of the two programs is in $bin: agsk is Agentskill $version, and agentskill was not installed. Check who owns the folder, then try again, or remove $bin/agsk." >&2
+        return 1
+    fi
+}
+
 cannot_write() {
     die "Cannot write to $bin. Check the space on the disk and who owns the folder, then try again."
 }
@@ -244,10 +300,14 @@ check_start() {
 
     if [ -n "$needed" ]; then
         here=$(getconf GNU_LIBC_VERSION 2>/dev/null || true)
+        advice='No release runs with an older one.'
+
+        if [ "${needed%%.*}" -gt 2 ] || [ "${needed#*.}" -gt 28 ]; then
+            advice='Releases after 2.1.0 need only glibc 2.28, so choose one of those when it is out.'
+        fi
 
         die "Agentskill $version needs glibc $needed or newer, and this system has ${here:-an older one}." \
-            'Nothing was installed. Releases after 2.1.0 need only glibc 2.28, so choose one of those when' \
-            "it is out. $cargo_way"
+            "Nothing was installed. $advice $cargo_way"
     fi
 
     die "The downloaded Agentskill $version does not start on this system, so nothing was installed." \
@@ -256,8 +316,11 @@ $cargo_way"
 }
 
 clean_up() {
+    [ -z "$replacing" ] || put_back || true
+
     rm -rf "$folder"
     rm -f "$new" "$new_alias"
+    [ -z "$old_alias" ] || rm -f "$old_alias"
 
     # Only an empty folder goes, so an installed program keeps its own.
     [ -z "$created" ] || rmdir "$bin" 2>/dev/null || true
