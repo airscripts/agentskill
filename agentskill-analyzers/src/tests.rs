@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 
 use agentskill_core::{Result, error::validate_repo, fs::RepoFile, language::is_test_path};
@@ -330,21 +331,26 @@ fn map_tests(sources: &[&RepoFile], tests: &[&RepoFile]) -> Value {
     let mut mapped = Vec::new();
 
     let mut unmatched_tests = Vec::new();
-    let mut matched_sources = Vec::new();
+    let mut matched_sources = HashSet::new();
+
+    let source_stems = sources
+        .iter()
+        .map(|source| normalized_stem(&source.relative))
+        .collect::<Vec<_>>();
 
     for test in tests {
         let test_stem = normalized_stem(&test.relative);
 
-        let source = sources.iter().find(|source| {
-            normalized_stem(&source.relative) == test_stem
-                || test_stem.ends_with(&normalized_stem(&source.relative))
-                || normalized_stem(&source.relative).ends_with(&test_stem)
-        });
+        let source = sources
+            .iter()
+            .zip(&source_stems)
+            .find(|(_, stem)| test_stem.ends_with(*stem) || stem.ends_with(&test_stem))
+            .map(|(source, _)| source);
 
         if let Some(source) = source {
             mapped.push(json!({"source": source.relative, "test": test.relative}));
 
-            matched_sources.push(source.relative.clone());
+            matched_sources.insert(source.relative.as_str());
         } else {
             unmatched_tests.push(test.relative.clone());
         }
@@ -352,7 +358,7 @@ fn map_tests(sources: &[&RepoFile], tests: &[&RepoFile]) -> Value {
 
     let untested = sources
         .iter()
-        .filter(|source| !matched_sources.contains(&source.relative))
+        .filter(|source| !matched_sources.contains(source.relative.as_str()))
         .map(|source| source.relative.clone())
         .collect::<Vec<_>>();
     json!({
@@ -392,6 +398,12 @@ fn mirrors_source_tree(sources: &[&RepoFile], tests: &[&RepoFile], test_dir: Opt
     let Some(test_dir) = test_dir else {
         return false;
     };
+
+    let source_stems = sources
+        .iter()
+        .map(|source| normalized_stem(&source.relative))
+        .collect::<HashSet<_>>();
+
     tests.iter().any(|test| {
         let relative = test
             .relative
@@ -402,9 +414,7 @@ fn mirrors_source_tree(sources: &[&RepoFile], tests: &[&RepoFile], test_dir: Opt
             .file_stem()
             .and_then(|value| value.to_str())
             .unwrap_or_default();
-        sources
-            .iter()
-            .any(|source| normalized_stem(&source.relative) == normalized_stem(stem))
+        source_stems.contains(&normalized_stem(stem))
     })
 }
 

@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::Command;
 
 use agentskill_core::config::{ConfigSource, RepositoryConfig, load as load_config};
-use agentskill_core::fs::FileRole;
+use agentskill_core::fs::{FileRole, RepoFile};
 use serde_json::{Value, json};
 
 use crate::common::RepoSnapshot;
@@ -119,34 +119,31 @@ fn scoped_evidence(snapshot: &RepoSnapshot, scopes: &Value, analysis: &Value) ->
                 format!("{path}/")
             };
 
+            let is_local = |file: &RepoFile| {
+                path == "." || file.relative == path || file.relative.starts_with(&local_prefix)
+            };
+
+            let is_inherited =
+                |file: &RepoFile| inherited_support_file(&file.relative, path, file.role);
+
             let local = snapshot
                 .files
                 .iter()
-                .filter(|file| {
-                    path == "." || file.relative == path || file.relative.starts_with(&local_prefix)
-                })
+                .filter(|file| is_local(file))
                 .map(|file| file.relative.clone())
                 .collect::<Vec<_>>();
 
             let inherited = snapshot
                 .files
                 .iter()
-                .filter(|file| {
-                    !local.contains(&file.relative)
-                        && inherited_support_file(&file.relative, path, file.role)
-                })
+                .filter(|file| !is_local(file) && is_inherited(file))
                 .map(|file| file.relative.clone())
                 .collect::<Vec<_>>();
 
             let excluded_siblings = snapshot
                 .files
                 .iter()
-                .filter(|file| {
-                    !local.contains(&file.relative)
-                        && !inherited.contains(&file.relative)
-                        && path != "."
-                        && !file.relative.starts_with(&local_prefix)
-                })
+                .filter(|file| !is_local(file) && !is_inherited(file))
                 .map(|file| file.relative.clone())
                 .take(32)
                 .collect::<Vec<_>>();
