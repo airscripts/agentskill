@@ -32,3 +32,4 @@ verify: lint check test workflows
 workflows:
 	$(ACTIONLINT) -color
 	$(SHELLCHECK) --shell=bash agentskill-scripts/*.sh
+	$(SHELLCHECK) install.sh

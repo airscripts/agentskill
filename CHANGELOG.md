@@ -11,6 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added an ANSI Shadow banner to CLI help and a `version` command equivalent to
   `--version`.
+- Added `install.sh` and `install.ps1`, which install or update Agentskill on
+  Linux, macOS, and Windows after checking the checksum.
+
+### Changed
+
+- YAML configuration files are read by a maintained library written in safe Rust.
+- The Linux binaries run on glibc 2.28 and newer, such as Debian 10 and Ubuntu
+  20.04, instead of needing glibc 2.39.
+
+### Fixed
+
+- Fixed the `drift` and `validate` Actions, which could not install a release
+  because they looked for the wrong name in `SHA256SUMS`.
+
+### Security
+
+- Updated `serde_json`, which could overflow the stack on hostile input, and every other
+  dependency with a known advisory.
 
 ## [2.1.0] - 2026-09-01
 

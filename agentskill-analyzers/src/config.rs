@@ -758,7 +758,18 @@ fn parse_config(root: &Path, name: &str) -> Value {
     }
 
     if name.ends_with(".yml") || name.ends_with(".yaml") {
-        return serde_yaml::from_str(&content).unwrap_or_else(|_| json!({}));
+        // The tools that own these files take the last value of a repeated key, and read `off`, `007`
+        // and `1_000` as text.
+        let options = serde_saphyr::options! {
+            duplicate_keys: serde_saphyr::DuplicateKeyPolicy::LastWins,
+            strict_booleans: true,
+            leading_zero_numbers_as_strings: true,
+            allow_numeric_underscores: false,
+            non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+        };
+
+        return serde_saphyr::from_str_with_options(&content, options)
+            .unwrap_or_else(|_| json!({}));
     }
 
     parse_json(&content)
@@ -901,4 +912,60 @@ fn editorconfig_for_language(sections: &Map<String, Value>, language: &str) -> M
     }
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yaml_keeps_its_types_anchors_and_the_last_of_repeated_keys() {
+        let folder = tempfile::tempdir().unwrap();
+
+        let content =
+            "base: &base\n  tabs: true\n  width: 80\n  width: 100\ncopy: *base\non: push\n";
+
+        std::fs::write(folder.path().join("tool.yml"), content).unwrap();
+
+        assert_eq!(
+            parse_config(folder.path(), "tool.yml"),
+            json!({
+                "base": {"tabs": true, "width": 100},
+                "copy": {"tabs": true, "width": 100},
+                "on": "push",
+            })
+        );
+    }
+
+    #[test]
+    fn yaml_text_that_looks_like_a_value_stays_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let content = "semi: off\nyes: no\nmode: 007\nsize: 1_000\nlimit: .inf\nwidth: 80\n";
+
+        std::fs::write(folder.path().join("tool.yml"), content).unwrap();
+
+        assert_eq!(
+            parse_config(folder.path(), "tool.yml"),
+            json!({
+                "semi": "off",
+                "yes": "no",
+                "mode": "007",
+                "size": "1_000",
+                "limit": null,
+                "width": 80,
+            })
+        );
+    }
+
+    #[test]
+    fn a_broken_or_hostile_yaml_file_counts_as_empty() {
+        let folder = tempfile::tempdir().unwrap();
+        let nested = "[".repeat(100_000);
+
+        for content in ["key: [", nested.as_str()] {
+            std::fs::write(folder.path().join("tool.yml"), content).unwrap();
+
+            assert_eq!(parse_config(folder.path(), "tool.yml"), json!({}));
+        }
+    }
 }

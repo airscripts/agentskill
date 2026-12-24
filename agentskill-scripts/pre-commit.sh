@@ -97,6 +97,12 @@ if ! rust_is_compatible; then
         -- "${files[@]}"
 fi
 
+# Git tells a hook where this repository is. Tests that make repositories of their own would inherit
+# that in a worktree, and then commit to this one.
+while IFS= read -r variable; do
+    unset "$variable"
+done < <(git rev-parse --local-env-vars)
+
 for package in $packages; do
     cargo fmt --package "$package" -- --check
 done

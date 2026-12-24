@@ -8,6 +8,7 @@ allow = [
     "MIT",
     "Unicode-3.0",
 ]
+exceptions = [{ allow = ["BSD-3-Clause"], crate = "encoding_rs" }]
 
 [bans]
 multiple-versions = "warn"

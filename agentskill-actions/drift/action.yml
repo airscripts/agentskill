@@ -37,7 +37,16 @@ runs:
       env:
         AGENTSKILL_VERSION: ${{ inputs.version }}
 
-      run: bash "$GITHUB_ACTION_PATH/../shared/install-unix.sh"
+      run: |
+        set -euo pipefail
+
+        if [[ -z "$AGENTSKILL_VERSION" ]]; then
+          echo "Agentskill version is required when source mode is disabled." >&2
+          exit 1
+        fi
+
+        AGENTSKILL_PREFIX="$RUNNER_TEMP/agentskill" sh "$GITHUB_ACTION_PATH/../../install.sh"
+        echo "$RUNNER_TEMP/agentskill/bin" >> "$GITHUB_PATH"
 
     - id: install-windows
       name: Install Agentskill On Windows
@@ -47,7 +56,18 @@ runs:
       env:
         AGENTSKILL_VERSION: ${{ inputs.version }}
 
-      run: '& "$env:GITHUB_ACTION_PATH/../shared/install-windows.ps1"'
+      run: |
+        $ErrorActionPreference = 'Stop'
+
+        if (-not $env:AGENTSKILL_VERSION) {
+          throw 'Agentskill version is required when source mode is disabled.'
+        }
+
+        $env:AGENTSKILL_PREFIX = Join-Path $env:RUNNER_TEMP 'agentskill'
+        & "$env:GITHUB_ACTION_PATH/../../install.ps1"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:AGENTSKILL_PREFIX 'bin')
 
     - id: drift-unix
       name: Run Agentskill Drift On Unix

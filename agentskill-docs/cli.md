@@ -112,7 +112,8 @@ documents are invalid.
 ```
 
 Repository workflows can set `source: "true"` after building the checked-out
-CLI. This skips release installation and tests the current source.
+CLI. This skips release installation and tests the current source. To install
+the CLI itself, see [Installation](../README.md#installation).
 
 ## Exit Status And Output
 

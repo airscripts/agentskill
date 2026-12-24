@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use serde_yaml::Value;
+use serde_json::Value;
 
 fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -14,7 +14,7 @@ fn repository_root() -> PathBuf {
 fn drift_action_and_workflow_keep_the_release_contract() {
     let root = repository_root();
 
-    let action: Value = serde_yaml::from_str(
+    let action: Value = serde_saphyr::from_str(
         &fs::read_to_string(root.join("agentskill-actions/drift/action.yml")).unwrap(),
     )
     .unwrap();
@@ -36,13 +36,13 @@ fn drift_action_and_workflow_keep_the_release_contract() {
         action["runs"]["steps"][0]["run"]
             .as_str()
             .unwrap()
-            .contains("../shared/install-unix.sh")
+            .contains("../../install.sh")
     );
     assert!(
         action["runs"]["steps"][1]["run"]
             .as_str()
             .unwrap()
-            .contains("../shared/install-windows.ps1")
+            .contains("../../install.ps1")
     );
     assert!(
         action["runs"]["steps"][2]["run"]
@@ -58,18 +58,7 @@ fn drift_action_and_workflow_keep_the_release_contract() {
             .contains("### Agentskill Drift")
     );
 
-    assert!(
-        fs::read_to_string(root.join("agentskill-actions/shared/install-unix.sh"))
-            .unwrap()
-            .contains("sha256sum --check")
-    );
-    assert!(
-        fs::read_to_string(root.join("agentskill-actions/shared/install-windows.ps1"))
-            .unwrap()
-            .contains("Get-FileHash")
-    );
-
-    let workflow: Value = serde_yaml::from_str(
+    let workflow: Value = serde_saphyr::from_str(
         &fs::read_to_string(root.join(".github/workflows/agentskill.yml")).unwrap(),
     )
     .unwrap();
@@ -77,7 +66,7 @@ fn drift_action_and_workflow_keep_the_release_contract() {
     assert_eq!(workflow["name"], "Agentskill");
     assert_eq!(workflow["jobs"]["drift"]["name"], "Drift");
     assert_eq!(workflow["jobs"]["validate"]["name"], "Validate");
-    assert!(workflow["on"]["workflow_call"].is_mapping());
+    assert!(workflow["on"]["workflow_call"].is_object());
     assert_eq!(
         workflow["on"]["workflow_call"]["inputs"]["ref"]["default"],
         ""
@@ -149,9 +138,10 @@ fn drift_action_and_workflow_keep_the_release_contract() {
         "${{ steps.agentskill.outputs.report-path }}"
     );
 
-    let main: Value =
-        serde_yaml::from_str(&fs::read_to_string(root.join(".github/workflows/main.yml")).unwrap())
-            .unwrap();
+    let main: Value = serde_saphyr::from_str(
+        &fs::read_to_string(root.join(".github/workflows/main.yml")).unwrap(),
+    )
+    .unwrap();
 
     assert_eq!(
         main["jobs"]["agentskill"]["uses"],
@@ -160,7 +150,7 @@ fn drift_action_and_workflow_keep_the_release_contract() {
 
     assert_eq!(main["jobs"]["agentskill"]["needs"], "test");
 
-    let validate_action: Value = serde_yaml::from_str(
+    let validate_action: Value = serde_saphyr::from_str(
         &fs::read_to_string(root.join("agentskill-actions/validate/action.yml")).unwrap(),
     )
     .unwrap();
