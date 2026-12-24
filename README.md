@@ -342,7 +342,7 @@ and `agentskill-scripts/pre-commit.sh`.
 The skill writes two optional depth views from the same evidence:
 
 - `AGENTS.md` is the compact operational contract. Keep it self-sufficient,
-  imperative, and normally within 500–1,000 tokens; treat 1,500 as a hard
+  imperative, and normally within 500 to 1,000 tokens; treat 1,500 as a hard
   ceiling.
 - `AGENTS.reference.md` is unrestricted supporting context: architecture,
   rationale, evidence details, workflows, and examples that an agent can load
@@ -458,10 +458,18 @@ agentskill evidence agentskill-skill/examples/mixed --pretty
 
 ## API Reference
 
-Contributor-oriented documentation lives under
+Documentation for users and contributors lives under
 [`agentskill-docs/`](./agentskill-docs/):
 
+- [`agents.md`](./agentskill-docs/agents.md) shows how a coding agent uses
+  Agentskill.
 - [`cli.md`](./agentskill-docs/cli.md) describes commands, flags, and output.
+- [`generation.md`](./agentskill-docs/generation.md) explains the workflows,
+  depth views, and budgets of the skill.
+- [`scopes.md`](./agentskill-docs/scopes.md) explains guidance for parts of a
+  repository.
+- [`validation.md`](./agentskill-docs/validation.md) describes the document
+  checks, locally and in CI.
 - [`architecture.md`](./agentskill-docs/architecture.md) describes crate
   responsibilities, evidence contracts, validation, and release flow.
 
