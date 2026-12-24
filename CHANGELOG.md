@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--version`.
 - Added `install.sh` and `install.ps1`, which install or update Agentskill on
   Linux, macOS, and Windows after checking the checksum.
+- Added a website with installation, examples, and documentation, built from the
+  files in the repository.
+- Added documentation for use from an agent, generation modes, scopes, and
+  validation.
 
 ### Changed
 

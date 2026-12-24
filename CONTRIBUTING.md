@@ -31,7 +31,7 @@ language for analysis.
 In this repository, a commit scope identifies an owning submodule. Use the
 submodule name without the common `agentskill-` prefix: `core`, `analyzers`,
 `generation`, `cli`, `skill`, `docs`, `actions`, `tests`, `scripts`, `assets`,
-or `specs`. Route implementation, tests, and documentation changes to the
+`site`, or `specs`. Route implementation, tests, and documentation changes to the
 submodule that owns the behavior. Omit the scope for root-level or
 cross-submodule changes.
 
@@ -60,3 +60,7 @@ release tags must match `VERSION` and have a matching changelog heading;
 
 Use `make build`, `make coverage`, `make security`, or `make workflows` for
 individual checks. Run `make fmt` to apply Rust formatting.
+
+The website in `agentskill-site/` shows the output of the program. After a change
+to the help, the evidence, or the version, run `cargo build` and then
+`pnpm capture` in that folder. See [its README](agentskill-site/README.md).

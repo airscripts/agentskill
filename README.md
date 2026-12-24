@@ -388,6 +388,7 @@ agentskill-skill/         # skill instructions, references, and examples
 agentskill-scripts/       # release and archive verification helpers
 agentskill-docs/          # CLI and architecture references
 agentskill-assets/        # repository artwork
+agentskill-site/          # website, built from the README, the docs, and the program
 agentskill-tests/         # compatibility and guidance fixtures
 .github/                  # CI, release workflows, and issue templates
 ```
