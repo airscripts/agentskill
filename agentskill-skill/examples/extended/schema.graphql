@@ -1,3 +1,0 @@
-type User { id: ID! }
-query currentUser { user { id } }
-

@@ -1,2 +1,0 @@
-filegroup(name = "all", srcs = [])
-
