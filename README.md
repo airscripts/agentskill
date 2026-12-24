@@ -48,9 +48,18 @@ current repository:
 Install and use Agentskill for this repository.
 
 1. Check whether `agentskill` or `agsk` is available. If neither is installed,
-   install it with:
+   install it on Linux or macOS with:
 
-   cargo install --git https://github.com/airscripts/agentskill agentskill
+   curl -fsSL https://raw.githubusercontent.com/airscripts/agentskill/main/install.sh | sh
+
+   or on Windows, in PowerShell, with:
+
+   irm https://raw.githubusercontent.com/airscripts/agentskill/main/install.ps1 | iex
+
+   The installer says which folder to add to PATH. If it finds no release for
+   this system, build Agentskill with Cargo:
+
+   cargo install --locked --git https://github.com/airscripts/agentskill agentskill
 
    If this is the Agentskill source checkout, use this local install instead:
 
@@ -78,16 +87,44 @@ coding agent authors the semantic Markdown.
 
 ## Installation
 
-Download a release archive from
-[GitHub Releases](https://github.com/airscripts/agentskill/releases), extract
-it, and put either `agentskill` or `agsk` on your `PATH`. Verify downloads with
-the release's `SHA256SUMS` file.
-
-For a source checkout, install the binaries with Cargo:
+Install or update Agentskill on Linux and macOS:
 
 ```bash
-cargo install --git https://github.com/airscripts/agentskill agentskill
+curl -fsSL https://raw.githubusercontent.com/airscripts/agentskill/main/install.sh | sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/airscripts/agentskill/main/install.ps1 | iex
+```
+
+The installer takes the latest release, checks it against its `SHA256SUMS`, and
+starts it once before it replaces anything. It puts `agentskill` and its short
+name `agsk` in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\Agentskill\bin` on
+Windows, and says how to add that folder to your `PATH`. It never overwrites a
+program of another project that has the same name.
+
+These environment variables change what it does, for example with
+`| AGENTSKILL_VERSION=2.1.0 sh` at the end of the first command:
+
+| Variable | Purpose |
+| --- | --- |
+| `AGENTSKILL_VERSION` | Installs another version than the latest, such as `2.1.0`. |
+| `AGENTSKILL_PREFIX` | Uses the `bin` folder in this folder. |
+| `AGENTSKILL_RELEASE_BASE` | Takes the release files from another address, `https://` or `file://`. |
+
+The Linux programs need glibc: 2.39 or newer up to release 2.1.0, and 2.28 or newer
+in later releases. There is no build for musl systems such as Alpine. Where a
+release does not run, build Agentskill with Cargo and Rust 1.89 or newer:
+
+```bash
+cargo install --locked --git https://github.com/airscripts/agentskill agentskill
+```
+
+You can also download an archive from
+[GitHub Releases](https://github.com/airscripts/agentskill/releases) and unpack it
+yourself.
 
 For local development, reinstall the binaries from the checkout after making
 changes:
@@ -339,6 +376,8 @@ maintainer policy from repository observation.
 ```text
 README.md                 # user-facing overview and contributor workflow
 AGENTS.md                 # conventions for this repository itself
+install.sh                # installer for Linux and macOS
+install.ps1               # installer for Windows
 Cargo.toml                # Rust workspace definition
 Cargo.lock                # reproducible dependency resolution
 agentskill-core/          # shared types, filesystem, language registry
@@ -451,7 +490,8 @@ Releases are tag-driven and automated through GitHub Actions. Stable tags use
 `VERSION`, extracts stable notes from the matching `CHANGELOG.md` section, runs
 locked verification and the full test matrix, builds six platform archives
 containing both binaries plus `LICENSE`, generates `SHA256SUMS`, and publishes
-the GitHub Release.
+the GitHub Release. The Linux binaries are built for glibc 2.28, and the build
+fails when one needs a newer version.
 
 ## Support
 
