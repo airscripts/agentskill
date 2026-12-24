@@ -457,3 +457,27 @@ fn fact(
         "evidence": evidence,
     })
 }
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+    use crate::common::{file, growth};
+
+    #[test]
+    fn files_of_a_scope_are_not_compared_with_all_others() {
+        let snapshot = |count: usize| RepoSnapshot {
+            root: "/".into(),
+            files: (0..count)
+                .map(|number| file(format!("{}/file{number:05}.rs", ["one", "two"][number % 2])))
+                .collect(),
+        };
+
+        let scopes = json!([{"path": "one", "parent": "."}]);
+
+        let growth = growth(snapshot, |snapshot| {
+            scoped_evidence(snapshot, &scopes, &Value::Null)
+        });
+
+        assert!(growth < 24.0, "{growth}");
+    }
+}

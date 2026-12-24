@@ -369,6 +369,9 @@ fn map_tests(sources: &[&RepoFile], tests: &[&RepoFile]) -> Value {
 }
 
 fn normalized_stem(path: &str) -> String {
+    #[cfg(test)]
+    unit_tests::STEMS.with(|count| count.set(count.get() + 1));
+
     let file = Path::new(path)
         .file_stem()
         .and_then(|value| value.to_str())
@@ -501,4 +504,64 @@ fn fixture_data(language: &str, files: &[&RepoFile]) -> Value {
         })
         .collect::<Vec<_>>();
     json!({"uses_conftest": !locations.is_empty(), "conftest_locations": locations, "fixture_names": names})
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::common::{file, growth};
+
+    thread_local! {
+        pub(super) static STEMS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn the_stem_of_a_file_is_not_made_again_for_each_other_file() {
+        let sources = (0..100)
+            .map(|number| file(format!("src/source{number}x.rs")))
+            .collect::<Vec<_>>();
+
+        let tests = (0..100)
+            .map(|number| file(format!("tests/other{number}y.rs")))
+            .collect::<Vec<_>>();
+
+        let (sources, tests) = (
+            sources.iter().collect::<Vec<_>>(),
+            tests.iter().collect::<Vec<_>>(),
+        );
+        let before = STEMS.get();
+
+        map_tests(&sources, &tests);
+        assert_eq!(STEMS.get() - before, 200);
+
+        assert!(!mirrors_source_tree(&sources, &tests, Some("tests/")));
+        assert_eq!(STEMS.get() - before, 400);
+    }
+
+    #[test]
+    fn sources_are_not_compared_with_all_that_have_a_test() {
+        // Every test belongs to the first source, so finding it takes no time.
+        let files = |count: usize| {
+            let sources = std::iter::once(file("src/x.rs".into()))
+                .chain((1..count).map(|number| file(format!("src/{number}.rs"))))
+                .collect::<Vec<_>>();
+
+            let tests = (0..count)
+                .map(|number| file(format!("tests/{number}x.rs")))
+                .collect::<Vec<_>>();
+
+            (sources, tests)
+        };
+
+        let growth = growth(files, |(sources, tests)| {
+            map_tests(
+                &sources.iter().collect::<Vec<_>>(),
+                &tests.iter().collect::<Vec<_>>(),
+            )
+        });
+
+        assert!(growth < 24.0, "{growth}");
+    }
 }

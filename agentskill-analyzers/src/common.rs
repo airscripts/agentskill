@@ -80,3 +80,41 @@ pub fn percentile(values: &mut [usize], percent: usize) -> usize {
         .min(values.len() - 1);
     values[index]
 }
+
+/// How much longer work takes for eight times the input: about 8 when it grows with the input, and
+/// about 64 when it compares everything with everything. Both sizes take turns and the best time of
+/// each counts, so other work on the computer disturbs neither.
+#[cfg(test)]
+pub fn growth<Input, Output>(
+    input: impl Fn(usize) -> Input,
+    work: impl Fn(&Input) -> Output,
+) -> f64 {
+    let (small, large) = (input(1_000), input(8_000));
+    let (mut best_small, mut best_large) = (f64::MAX, f64::MAX);
+
+    let time = |input: &Input| {
+        let start = std::time::Instant::now();
+
+        std::hint::black_box(work(input));
+        start.elapsed().as_secs_f64()
+    };
+
+    for _ in 0..20 {
+        best_small = best_small.min(time(&small));
+        best_large = best_large.min(time(&large));
+    }
+
+    best_large / best_small
+}
+
+#[cfg(test)]
+pub fn file(relative: String) -> RepoFile {
+    RepoFile {
+        path: PathBuf::from(&relative),
+        relative,
+        language: agentskill_core::language::language_by_id("rust"),
+        bytes: 0,
+        lines: 0,
+        role: agentskill_core::fs::FileRole::Source,
+    }
+}

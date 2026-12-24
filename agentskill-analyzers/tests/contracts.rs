@@ -414,6 +414,7 @@ fn assert_contract_schema(actual: &Value, schema: &Value, path: &str) {
 
 /// Four times the files may take four times as long, and sixteen times when each file is compared
 /// with all others. The limit is far from both, and the best of some runs counts.
+/// This looks for large mistakes anywhere. Unit tests look closer at single comparisons.
 #[test]
 fn the_time_grows_with_the_repository_and_not_faster() {
     let time = |count: usize| {
