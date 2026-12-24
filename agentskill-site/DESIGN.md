@@ -58,5 +58,4 @@ smooth jump to an anchor, and that is off when less motion is asked for.
 
 ## Known Gaps
 
-- The address of the site has not been chosen.
 - The site has been checked in Chromium only, and not with a real screen reader.
