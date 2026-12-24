@@ -24,11 +24,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed the `drift` and `validate` Actions, which could not install a release
   because they looked for the wrong name in `SHA256SUMS`.
+- Fixed a crash on repositories with an import chain thousands of files long.
+- Fixed a panic when the reader of the output stops early, as `head` does.
 
 ### Security
 
 - Updated `serde_json`, which could overflow the stack on hostile input, and every other
   dependency with a known advisory.
+- Git commands that run inside a scanned repository no longer start the programs that the
+  repository's own Git configuration names (file system monitor, hooks, content filters,
+  signature checker, remote transports), and a folder shaped like a bare repository is not
+  taken for one.
+- Files read by name, such as `agentskill.toml`, formatter and linter settings, `Makefile`,
+  and the `AGENTS.md` documents, must be regular files inside the repository and are read up
+  to a size limit. A link that leads outside is ignored, or reported as invalid for
+  `agentskill.toml`.
+- The search for project marker files follows no links and stops at 32 levels.
+- Workflow actions are pinned to commits, and the tools that CI installs are pinned and
+  checked.
 
 ## [2.1.0] - 2026-09-01
 

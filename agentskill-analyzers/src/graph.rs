@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use agentskill_core::Result;
+use agentskill_core::fs::{MAX_FILE_BYTES, read_repo_text};
 use regex::Regex;
 use serde_json::{Value, json};
 
@@ -398,7 +399,7 @@ fn normalize_path(path: &Path) -> String {
 }
 
 fn read_go_module(root: &Path) -> Option<String> {
-    let content = std::fs::read_to_string(root.join("go.mod")).ok()?;
+    let content = read_repo_text(root, &root.join("go.mod"), MAX_FILE_BYTES).ok()?;
     content
         .lines()
         .find_map(|line| line.strip_prefix("module ").map(str::trim))
@@ -438,18 +439,9 @@ fn find_cycles(edges: &[Value]) -> Vec<Vec<String>> {
 
     let mut cycles = Vec::new();
     let mut visited = HashSet::new();
-    let mut active = HashSet::new();
-    let mut stack = Vec::new();
 
     for start in graph.keys() {
-        visit_cycle(
-            start,
-            &graph,
-            &mut stack,
-            &mut visited,
-            &mut active,
-            &mut cycles,
-        );
+        visit_cycles(start, &graph, &mut visited, &mut cycles);
     }
 
     cycles.sort();
@@ -457,34 +449,68 @@ fn find_cycles(edges: &[Value]) -> Vec<Vec<String>> {
     cycles
 }
 
-fn visit_cycle(
-    current: &str,
-    graph: &BTreeMap<String, Vec<String>>,
-    stack: &mut Vec<String>,
-    visited: &mut HashSet<String>,
-    active: &mut HashSet<String>,
+struct CycleFrame<'graph> {
+    node: &'graph str,
+    next_edge: usize,
+}
+
+// An explicit stack instead of recursion: a chain of imports as long as the repository
+// has files would otherwise overflow the thread's stack.
+fn visit_cycles<'graph>(
+    start: &'graph str,
+    graph: &'graph BTreeMap<String, Vec<String>>,
+    visited: &mut HashSet<&'graph str>,
     cycles: &mut Vec<Vec<String>>,
 ) {
-    if !visited.insert(current.to_string()) {
+    if !visited.insert(start) {
         return;
     }
-    active.insert(current.to_string());
-    stack.push(current.to_string());
 
-    for next in graph.get(current).into_iter().flatten() {
-        if active.contains(next) {
-            if let Some(index) = stack.iter().position(|item| item == next) {
-                let mut cycle = stack[index..].to_vec();
+    let mut path: Vec<&str> = vec![start];
+    let mut active: HashSet<&str> = HashSet::from([start]);
+
+    let mut frames = vec![CycleFrame {
+        node: start,
+        next_edge: 0,
+    }];
+
+    while let Some(frame) = frames.last_mut() {
+        let edges = graph.get(frame.node).map_or(&[][..], Vec::as_slice);
+
+        let Some(next) = edges.get(frame.next_edge) else {
+            active.remove(frame.node);
+            path.pop();
+            frames.pop();
+
+            continue;
+        };
+
+        frame.next_edge += 1;
+
+        if active.contains(next.as_str()) {
+            if let Some(index) = path.iter().position(|item| *item == next.as_str()) {
+                let mut cycle: Vec<String> = path[index..]
+                    .iter()
+                    .map(|item| (*item).to_string())
+                    .collect();
+
                 cycle.push(next.clone());
                 cycles.push(cycle);
             }
-        } else if !visited.contains(next) {
-            visit_cycle(next, graph, stack, visited, active, cycles);
+
+            continue;
+        }
+
+        if visited.insert(next.as_str()) {
+            active.insert(next.as_str());
+            path.push(next.as_str());
+
+            frames.push(CycleFrame {
+                node: next.as_str(),
+                next_edge: 0,
+            });
         }
     }
-
-    stack.pop();
-    active.remove(current);
 }
 
 fn most_depended_on(edges: &[Value]) -> Vec<Value> {
@@ -537,7 +563,42 @@ fn detect_monorepo_boundaries(root: &Path) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::imports_for;
+    use serde_json::json;
+
+    use super::{find_cycles, imports_for};
+
+    #[test]
+    fn finds_a_cycle_at_the_end_of_a_very_long_chain() {
+        let length = 200_000;
+
+        let mut edges = (0..length)
+            .map(|index| json!({"from": format!("m{index}"), "to": format!("m{}", index + 1)}))
+            .collect::<Vec<_>>();
+
+        edges.push(json!({"from": format!("m{length}"), "to": format!("m{}", length - 1)}));
+
+        let cycles = find_cycles(&edges);
+        let last = format!("m{length}");
+        let before_last = format!("m{}", length - 1);
+
+        assert_eq!(cycles, [[before_last.clone(), last, before_last]]);
+    }
+
+    #[test]
+    fn reports_each_cycle_once_in_a_stable_order() {
+        let edges = [
+            json!({"from": "b", "to": "c"}),
+            json!({"from": "a", "to": "b"}),
+            json!({"from": "c", "to": "a"}),
+            json!({"from": "c", "to": "c"}),
+            json!({"from": "d", "to": "a"}),
+        ];
+
+        assert_eq!(
+            find_cycles(&edges),
+            [vec!["a", "b", "c", "a"], vec!["c", "c"]]
+        );
+    }
 
     #[test]
     fn parses_javascript_imports() {

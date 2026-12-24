@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use agentskill_core::document::parse;
 use agentskill_core::error::{AgentskillError, error_payload, validate_repo};
-use agentskill_core::fs::{FileRole, collect_files, line_count, read_text};
+use agentskill_core::fs::{FileRole, collect_files, line_count, read_repo_text, read_text};
 use agentskill_core::language::{
     LANGUAGES, LanguageKind, LanguageRole, is_test_path, language_by_id, language_for_content,
     language_for_file, language_for_path, language_kind, language_role,
@@ -242,4 +242,73 @@ fn validates_and_writes_safe_output_paths() {
     .unwrap();
     assert!(relative.exists());
     std::fs::remove_dir_all(output).unwrap();
+}
+
+#[test]
+fn repository_reads_are_limited_in_size() {
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("notes.txt");
+
+    fs::write(&path, "abcdefgh").unwrap();
+
+    assert_eq!(read_repo_text(directory.path(), &path, 3).unwrap(), "abc");
+}
+
+#[cfg(unix)]
+#[test]
+fn repository_reads_stay_inside_the_repository() {
+    use std::os::unix::fs::symlink;
+
+    let outside = tempdir().unwrap();
+    let directory = tempdir().unwrap();
+
+    fs::write(outside.path().join("secret.txt"), "outside").unwrap();
+    fs::create_dir(directory.path().join("nested")).unwrap();
+    fs::write(directory.path().join("nested/inside.txt"), "inside").unwrap();
+
+    symlink(
+        outside.path().join("secret.txt"),
+        directory.path().join("file-link"),
+    )
+    .unwrap();
+    symlink(outside.path(), directory.path().join("folder-link")).unwrap();
+    symlink("nested/inside.txt", directory.path().join("inside-link")).unwrap();
+    symlink("/dev/zero", directory.path().join("endless")).unwrap();
+
+    let read = |name: &str| read_repo_text(directory.path(), &directory.path().join(name), 100);
+
+    assert!(read("file-link").is_err());
+    assert!(read("folder-link/secret.txt").is_err());
+    assert!(read("endless").is_err());
+    assert!(read("nested").is_err());
+    assert_eq!(read("inside-link").unwrap(), "inside");
+    assert_eq!(
+        read("missing").unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_configuration_linked_from_outside_is_invalid_and_not_quoted() {
+    use std::os::unix::fs::symlink;
+
+    let outside = tempdir().unwrap();
+    let directory = tempdir().unwrap();
+
+    fs::write(
+        outside.path().join("netrc"),
+        "machine example password outside-value\n",
+    )
+    .unwrap();
+    symlink(
+        outside.path().join("netrc"),
+        directory.path().join("agentskill.toml"),
+    )
+    .unwrap();
+
+    let config = agentskill_core::config::load(directory.path());
+
+    assert!(!config.valid);
+    assert!(!config.error.unwrap().contains("outside-value"));
 }

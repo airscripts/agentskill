@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use agentskill_core::Result;
 use agentskill_core::document::{normalize_section_name, parse};
 use agentskill_core::error::AgentskillError;
-use agentskill_core::fs::collect_files;
+use agentskill_core::fs::{MAX_FILE_BYTES, collect_files, read_repo_text};
 use serde_json::{Value, json};
 
 const PROJECT_MARKERS: &[&str] = &[
@@ -64,7 +64,8 @@ pub fn run(repo: &str, selected: Option<&[String]>) -> Result<Value> {
                 markers: Vec::new(),
                 operational: root.join(path).join("AGENTS.md").is_file(),
                 reference: root.join(path).join("AGENTS.reference.md").is_file(),
-                managed: path.is_empty() || has_scope_metadata(&root.join(path).join("AGENTS.md")),
+                managed: path.is_empty()
+                    || has_scope_metadata(&root, &root.join(path).join("AGENTS.md")),
             };
             entries.push(entry.clone());
             resolution_entries.push(entry);
@@ -149,7 +150,7 @@ fn discover(root: &Path) -> Result<Vec<ScopeEntry>> {
             }
         })
         .filter(|path| {
-            !path.is_empty() && has_root_scope_metadata(&root.join(path).join("AGENTS.md"))
+            !path.is_empty() && has_root_scope_metadata(root, &root.join(path).join("AGENTS.md"))
         })
         .collect::<BTreeSet<_>>();
 
@@ -211,7 +212,8 @@ fn discover(root: &Path) -> Result<Vec<ScopeEntry>> {
             ScopeEntry {
                 operational: operational.contains(&path),
                 reference: references.contains(&path),
-                managed: path.is_empty() || has_scope_metadata(&root.join(&path).join("AGENTS.md")),
+                managed: path.is_empty()
+                    || has_scope_metadata(root, &root.join(&path).join("AGENTS.md")),
                 parent,
                 markers: entry_markers,
                 path,
@@ -223,17 +225,19 @@ fn discover(root: &Path) -> Result<Vec<ScopeEntry>> {
     Ok(entries)
 }
 
-fn has_root_scope_metadata(path: &Path) -> bool {
-    std::fs::read_to_string(path).ok().is_some_and(|content| {
-        parse(&content).sections.iter().any(|section| {
-            section.level == 2
-                && normalize_section_name(&section.heading) == "scope"
-                && section.body.lines().any(|line| {
-                    line.trim().eq_ignore_ascii_case("- path: .")
-                        || line.trim().eq_ignore_ascii_case("path: .")
-                })
+fn has_root_scope_metadata(root: &Path, path: &Path) -> bool {
+    read_repo_text(root, path, MAX_FILE_BYTES)
+        .ok()
+        .is_some_and(|content| {
+            parse(&content).sections.iter().any(|section| {
+                section.level == 2
+                    && normalize_section_name(&section.heading) == "scope"
+                    && section.body.lines().any(|line| {
+                        line.trim().eq_ignore_ascii_case("- path: .")
+                            || line.trim().eq_ignore_ascii_case("path: .")
+                    })
+            })
         })
-    })
 }
 
 fn nearest_parent(path: &str, candidates: &BTreeSet<String>) -> String {
@@ -360,10 +364,12 @@ fn internal_scope_path(path: &str) -> String {
     }
 }
 
-fn has_scope_metadata(path: &Path) -> bool {
-    std::fs::read_to_string(path).ok().is_some_and(|content| {
-        parse(&content).sections.iter().any(|section| {
-            section.level == 2 && normalize_section_name(&section.heading) == "scope"
+fn has_scope_metadata(root: &Path, path: &Path) -> bool {
+    read_repo_text(root, path, MAX_FILE_BYTES)
+        .ok()
+        .is_some_and(|content| {
+            parse(&content).sections.iter().any(|section| {
+                section.level == 2 && normalize_section_name(&section.heading) == "scope"
+            })
         })
-    })
 }

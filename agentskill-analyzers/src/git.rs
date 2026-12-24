@@ -1,16 +1,13 @@
-use std::process::Command;
-
 use agentskill_core::{Result, error::validate_repo};
 use regex::Regex;
 use serde_json::json;
 
+use crate::git_command::git;
+
 pub fn run(repo: &str) -> Result<serde_json::Value> {
     let root = validate_repo(repo)?;
 
-    let output = Command::new("git")
-        .args(["log", "--format=%s"])
-        .current_dir(&root)
-        .output();
+    let output = git(&root).args(["log", "--format=%s"]).output();
 
     let Ok(output) = output else {
         return Ok(json!({"error": "git executable not found", "script": "git"}));
