@@ -1,0 +1,63 @@
+{
+  "title": "A TypeScript Package",
+  "summary": "Two source files, one test, and a strict compiler setting.",
+  "fixture": "agentskill-skill/examples/typescript",
+  "document": "AGENTS.md",
+  "evidence": [
+    {
+      "id": "language.typescript"
+    },
+    {
+      "path": "graph.typescript.most_depended_on.0",
+      "source": "src/"
+    },
+    {
+      "path": "config.typescript.type_checker.settings",
+      "source": "tsconfig.json"
+    },
+    {
+      "id": "tool.typescript.type_checker"
+    },
+    {
+      "id": "test.command.1"
+    },
+    {
+      "path": "measure.typescript.indentation",
+      "only": ["size", "unit"],
+      "source": "src/"
+    },
+    {
+      "id": "test.representative.typescript"
+    }
+  ],
+  "citations": [
+    {
+      "text": "TypeScript package",
+      "evidence": 1
+    },
+    {
+      "text": "imported by the entry point and its test",
+      "evidence": 2
+    },
+    {
+      "text": "`strict` on",
+      "evidence": 3
+    },
+    {
+      "text": "checked by `tsc`",
+      "evidence": 4
+    },
+    {
+      "text": "npm test",
+      "evidence": 5
+    },
+    {
+      "text": "2 spaces",
+      "evidence": 6
+    },
+    {
+      "text": "`src/user.test.ts`",
+      "evidence": 7
+    }
+  ]
+}

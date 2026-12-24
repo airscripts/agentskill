@@ -1,0 +1,18 @@
+{
+  "title": "A Monorepo With Scopes",
+  "summary": "Two packages. One has guidance of its own, and one does not yet.",
+  "fixture": "agentskill-tests/fixtures/guidance/scoped",
+  "document": "packages/api/AGENTS.md",
+  "evidence": [
+    { "id": "architecture.monorepo_boundaries", "only": ["services"] },
+    { "path": "scopes.1", "only": ["path", "status"], "source": "packages/api/AGENTS.md" },
+    { "path": "scopes.1.resolution", "only": ["fallback"], "source": "AGENTS.md" },
+    { "path": "scopes.1.resolution", "only": ["precedence"], "source": "AGENTS.md" },
+    { "path": "scopes.2", "only": ["path", "status"], "source": "packages/web/package.json" }
+  ],
+  "citations": [
+    { "text": "Path: packages/api", "evidence": 2 },
+    { "text": "Parent: .", "evidence": 3 },
+    { "text": "nearest scope wins", "evidence": 4 }
+  ]
+}

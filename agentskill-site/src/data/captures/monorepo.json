@@ -1,0 +1,608 @@
+{
+  "evidence": {
+    "agentskill_version": "2.1.0",
+    "analyzers": {
+      "config": {
+        "auxiliary": {
+          "json": {},
+          "markdown": {}
+        }
+      },
+      "git": {
+        "error": "not a git repository",
+        "script": "git"
+      },
+      "graph": {
+        "auxiliary": {
+          "json": {
+            "boundary_violations": [],
+            "circular_dependencies": [],
+            "edges": [],
+            "modules": [
+              "packages/api/package.json",
+              "packages/web/package.json"
+            ],
+            "most_depended_on": [],
+            "parse_errors": []
+          },
+          "markdown": {
+            "boundary_violations": [],
+            "circular_dependencies": [],
+            "edges": [],
+            "modules": [
+              "AGENTS.md",
+              "packages/api/AGENTS.md"
+            ],
+            "most_depended_on": [],
+            "parse_errors": []
+          }
+        },
+        "monorepo_boundaries": {
+          "boundary_dir": "packages",
+          "cross_service_imports": [],
+          "detected": true,
+          "services": [
+            "api",
+            "web"
+          ]
+        }
+      },
+      "measure": {
+        "auxiliary": {
+          "json": {
+            "blank_lines": {
+              "between_top_level_defs": {}
+            },
+            "indentation": {
+              "mixed_files": [],
+              "size": 0,
+              "tab_files": [],
+              "unit": "unknown"
+            },
+            "line_length": {},
+            "trailing_newline": {
+              "absent": 0,
+              "present": 2
+            },
+            "trailing_whitespace": {
+              "files_with_trailing_ws": 0
+            }
+          },
+          "markdown": {
+            "blank_lines": {
+              "between_top_level_defs": {}
+            },
+            "indentation": {
+              "mixed_files": [],
+              "size": 0,
+              "tab_files": [],
+              "unit": "unknown"
+            },
+            "line_length": {
+              "max": 85,
+              "p50": 14,
+              "p75": 44,
+              "p95": 85,
+              "p99": 85
+            },
+            "trailing_newline": {
+              "absent": 0,
+              "present": 2
+            },
+            "trailing_whitespace": {
+              "files_with_trailing_ws": 0
+            }
+          }
+        }
+      },
+      "scan": {
+        "auxiliary": {
+          "read_order": [
+            "AGENTS.md",
+            "packages/api/AGENTS.md",
+            "packages/api/package.json",
+            "packages/web/package.json"
+          ],
+          "summary": {
+            "avg_depth": 2.5,
+            "by_kind": {
+              "data": {
+                "file_count": 2,
+                "total_lines": 2
+              },
+              "prose": {
+                "file_count": 2,
+                "total_lines": 32
+              }
+            },
+            "by_language": {
+              "json": {
+                "file_count": 2,
+                "kind": "data",
+                "role": "auxiliary",
+                "total_lines": 2
+              },
+              "markdown": {
+                "file_count": 2,
+                "kind": "prose",
+                "role": "auxiliary",
+                "total_lines": 32
+              }
+            },
+            "max_depth": 3,
+            "total_files": 4
+          },
+          "tree": [
+            {
+              "depth": 1,
+              "language": "markdown",
+              "language_kind": "prose",
+              "language_role": "auxiliary",
+              "line_count": 16,
+              "path": "AGENTS.md",
+              "size_bytes": 304,
+              "type": "file"
+            },
+            {
+              "depth": 3,
+              "language": "markdown",
+              "language_kind": "prose",
+              "language_role": "auxiliary",
+              "line_count": 16,
+              "path": "packages/api/AGENTS.md",
+              "size_bytes": 307,
+              "type": "file"
+            },
+            {
+              "depth": 3,
+              "language": "json",
+              "language_kind": "data",
+              "language_role": "auxiliary",
+              "line_count": 1,
+              "path": "packages/api/package.json",
+              "size_bytes": 46,
+              "type": "file"
+            },
+            {
+              "depth": 3,
+              "language": "json",
+              "language_kind": "data",
+              "language_role": "auxiliary",
+              "line_count": 1,
+              "path": "packages/web/package.json",
+              "size_bytes": 15,
+              "type": "file"
+            }
+          ]
+        },
+        "read_order": [],
+        "summary": {
+          "avg_depth": 0,
+          "by_kind": {},
+          "by_language": {},
+          "max_depth": 0,
+          "total_files": 0
+        },
+        "tree": []
+      },
+      "symbols": {
+        "auxiliary": {
+          "json": {
+            "classes": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "constants": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "files": {
+              "codebase_specific": [],
+              "patterns": {
+                "other": {
+                  "count": 2,
+                  "pct": 100
+                }
+              },
+              "total": 2
+            },
+            "functions": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "keys_or_elements": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "types": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            }
+          },
+          "markdown": {
+            "classes": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "constants": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "files": {
+              "codebase_specific": [],
+              "patterns": {
+                "SCREAMING_SNAKE_CASE": {
+                  "count": 2,
+                  "pct": 100
+                }
+              },
+              "total": 2
+            },
+            "functions": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "headings": {
+              "codebase_specific": [],
+              "patterns": {
+                "PascalCase": {
+                  "count": 6,
+                  "pct": 100
+                }
+              },
+              "total": 6
+            },
+            "links": {
+              "codebase_specific": [],
+              "patterns": {
+                "other": {
+                  "count": 2,
+                  "pct": 100
+                }
+              },
+              "total": 2
+            },
+            "types": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            }
+          }
+        }
+      },
+      "tests": {
+        "auxiliary": {
+          "json": {
+            "coverage_shape": {
+              "mapped": [],
+              "test_files_without_source_match": [],
+              "untested_source_files": [
+                "packages/api/package.json",
+                "packages/web/package.json"
+              ]
+            },
+            "fixtures": {
+              "conftest_locations": [],
+              "fixture_names": [],
+              "uses_conftest": false
+            },
+            "framework": "unknown",
+            "naming": {
+              "class_pattern": null,
+              "file_pattern": null,
+              "function_pattern": null
+            },
+            "representative_test": null,
+            "run_command": null,
+            "source_files": 2,
+            "structure": {
+              "location": "colocated",
+              "mirrors_source": false,
+              "test_dir": null
+            },
+            "test_files": 0
+          },
+          "markdown": {
+            "coverage_shape": {
+              "mapped": [],
+              "test_files_without_source_match": [],
+              "untested_source_files": [
+                "AGENTS.md",
+                "packages/api/AGENTS.md"
+              ]
+            },
+            "fixtures": {
+              "conftest_locations": [],
+              "fixture_names": [],
+              "uses_conftest": false
+            },
+            "framework": "unknown",
+            "naming": {
+              "class_pattern": null,
+              "file_pattern": null,
+              "function_pattern": null
+            },
+            "representative_test": null,
+            "run_command": null,
+            "source_files": 2,
+            "structure": {
+              "location": "colocated",
+              "mirrors_source": false,
+              "test_dir": null
+            },
+            "test_files": 0
+          }
+        }
+      }
+    },
+    "budget": {
+      "follow_up_rounds": 2,
+      "input_tokens": 8000,
+      "mode": "standard",
+      "output_tokens": 1000
+    },
+    "facts": [
+      {
+        "category": "boundary",
+        "confidence": "strong",
+        "evidence": [
+          {
+            "path": "packages"
+          }
+        ],
+        "id": "architecture.monorepo_boundaries",
+        "scope": "repository",
+        "value": {
+          "cross_service_imports": [],
+          "directory": "packages",
+          "services": [
+            "api",
+            "web"
+          ]
+        }
+      },
+      {
+        "category": "configuration",
+        "confidence": "verified",
+        "evidence": [],
+        "id": "configuration.signature",
+        "scope": "repository",
+        "value": {
+          "enabled": true,
+          "error": null,
+          "source": "default",
+          "valid": true
+        }
+      },
+      {
+        "category": "inventory",
+        "confidence": "verified",
+        "evidence": [
+          {
+            "path": "."
+          }
+        ],
+        "id": "inventory.roles",
+        "scope": "repository",
+        "value": {
+          "auxiliary": 2,
+          "configuration": 2
+        }
+      }
+    ],
+    "repository": {
+      "configuration": {
+        "error": null,
+        "signature": true,
+        "source": "default",
+        "valid": true
+      },
+      "dirty": false,
+      "revision": null,
+      "root": "/monorepo"
+    },
+    "schema_version": 4,
+    "scope_evidence": [
+      {
+        "ancestors": [],
+        "excluded_siblings": [],
+        "fallback": ".",
+        "graph_files": [],
+        "inherited_files": [],
+        "local_files": [
+          "AGENTS.md",
+          "packages/api/AGENTS.md",
+          "packages/api/package.json",
+          "packages/web/package.json"
+        ],
+        "parent": ".",
+        "path": "."
+      },
+      {
+        "ancestors": [
+          "."
+        ],
+        "excluded_siblings": [
+          "packages/web/package.json"
+        ],
+        "fallback": ".",
+        "graph_files": [],
+        "inherited_files": [
+          "AGENTS.md"
+        ],
+        "local_files": [
+          "packages/api/AGENTS.md",
+          "packages/api/package.json"
+        ],
+        "parent": ".",
+        "path": "packages/api"
+      },
+      {
+        "ancestors": [
+          "."
+        ],
+        "excluded_siblings": [
+          "packages/api/AGENTS.md",
+          "packages/api/package.json"
+        ],
+        "fallback": ".",
+        "graph_files": [],
+        "inherited_files": [
+          "AGENTS.md"
+        ],
+        "local_files": [
+          "packages/web/package.json"
+        ],
+        "parent": ".",
+        "path": "packages/web"
+      }
+    ],
+    "scopes": [
+      {
+        "files": {
+          "operational": "AGENTS.md",
+          "reference": null
+        },
+        "markers": [],
+        "parent": ".",
+        "path": ".",
+        "resolution": {
+          "ancestors": [],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "managed"
+      },
+      {
+        "files": {
+          "operational": "packages/api/AGENTS.md",
+          "reference": null
+        },
+        "markers": [
+          "package.json"
+        ],
+        "parent": ".",
+        "path": "packages/api",
+        "resolution": {
+          "ancestors": [
+            "."
+          ],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "managed"
+      },
+      {
+        "files": {
+          "operational": null,
+          "reference": null
+        },
+        "markers": [
+          "package.json"
+        ],
+        "parent": ".",
+        "path": "packages/web",
+        "resolution": {
+          "ancestors": [
+            "."
+          ],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "candidate"
+      }
+    ]
+  },
+  "validation": {
+    "configuration": {
+      "configured_signature": true,
+      "error": null,
+      "mode": "auto",
+      "signature": true,
+      "source": "default",
+      "valid": true
+    },
+    "errors": [],
+    "files": {
+      "operational": "AGENTS.md",
+      "reference": null
+    },
+    "findings": [
+      {
+        "document": "packages/web",
+        "kind": "missing_scoped_document",
+        "message": "scope candidate has no AGENTS.md; creation is explicit",
+        "path": "packages/web",
+        "severity": "info"
+      }
+    ],
+    "scopes": [
+      {
+        "files": {
+          "operational": "AGENTS.md",
+          "reference": null
+        },
+        "markers": [],
+        "parent": ".",
+        "path": ".",
+        "resolution": {
+          "ancestors": [],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "managed"
+      },
+      {
+        "files": {
+          "operational": "packages/api/AGENTS.md",
+          "reference": null
+        },
+        "markers": [
+          "package.json"
+        ],
+        "parent": ".",
+        "path": "packages/api",
+        "resolution": {
+          "ancestors": [
+            "."
+          ],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "managed"
+      },
+      {
+        "files": {
+          "operational": null,
+          "reference": null
+        },
+        "markers": [
+          "package.json"
+        ],
+        "parent": ".",
+        "path": "packages/web",
+        "resolution": {
+          "ancestors": [
+            "."
+          ],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "candidate"
+      }
+    ],
+    "valid": true,
+    "validated_scopes": [
+      "packages/api"
+    ],
+    "warnings": []
+  }
+}

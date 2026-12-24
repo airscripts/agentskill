@@ -1,0 +1,643 @@
+{
+  "evidence": {
+    "agentskill_version": "2.1.0",
+    "analyzers": {
+      "config": {
+        "auxiliary": {
+          "toml": {}
+        },
+        "rust": {
+          "formatter": {
+            "config_file": "rustfmt.toml",
+            "name": "rustfmt",
+            "settings": {
+              "edition": "2021",
+              "max_width": 100
+            }
+          },
+          "linter": {
+            "config_file": "clippy.toml",
+            "name": "clippy",
+            "settings": {
+              "too-many-arguments-threshold": 8
+            }
+          }
+        }
+      },
+      "git": {
+        "error": "not a git repository",
+        "script": "git"
+      },
+      "graph": {
+        "auxiliary": {
+          "toml": {
+            "boundary_violations": [],
+            "circular_dependencies": [],
+            "edges": [],
+            "modules": [
+              "Cargo.toml",
+              "clippy.toml",
+              "rustfmt.toml"
+            ],
+            "most_depended_on": [],
+            "parse_errors": []
+          }
+        },
+        "monorepo_boundaries": {
+          "cross_service_imports": [],
+          "detected": false,
+          "services": []
+        },
+        "rust": {
+          "boundary_violations": [],
+          "circular_dependencies": [],
+          "edges": [
+            {
+              "from": "src/lib.rs",
+              "line": 1,
+              "to": "src/parser.rs"
+            }
+          ],
+          "modules": [
+            "src/lib.rs",
+            "src/parser.rs",
+            "tests/parser_test.rs"
+          ],
+          "most_depended_on": [
+            {
+              "dependents": 1,
+              "module": "src/parser.rs"
+            }
+          ],
+          "parse_errors": []
+        }
+      },
+      "measure": {
+        "auxiliary": {
+          "toml": {
+            "blank_lines": {
+              "between_top_level_defs": {}
+            },
+            "indentation": {
+              "mixed_files": [],
+              "size": 0,
+              "tab_files": [],
+              "unit": "unknown"
+            },
+            "line_length": {
+              "max": 32,
+              "p50": 15,
+              "p75": 16,
+              "p95": 17,
+              "p99": 17
+            },
+            "trailing_newline": {
+              "absent": 0,
+              "present": 3
+            },
+            "trailing_whitespace": {
+              "files_with_trailing_ws": 0
+            }
+          }
+        },
+        "rust": {
+          "blank_lines": {
+            "between_top_level_defs": {}
+          },
+          "indentation": {
+            "mixed_files": [],
+            "size": 4,
+            "tab_files": [],
+            "unit": "spaces"
+          },
+          "line_length": {
+            "max": 31,
+            "p50": 15,
+            "p75": 17,
+            "p95": 20,
+            "p99": 20
+          },
+          "trailing_newline": {
+            "absent": 0,
+            "present": 3
+          },
+          "trailing_whitespace": {
+            "files_with_trailing_ws": 0
+          }
+        }
+      },
+      "scan": {
+        "auxiliary": {
+          "read_order": [
+            "Cargo.toml",
+            "rustfmt.toml",
+            "clippy.toml"
+          ],
+          "summary": {
+            "avg_depth": 1,
+            "by_kind": {
+              "data": {
+                "file_count": 3,
+                "total_lines": 6
+              }
+            },
+            "by_language": {
+              "toml": {
+                "file_count": 3,
+                "kind": "data",
+                "role": "auxiliary",
+                "total_lines": 6
+              }
+            },
+            "max_depth": 1,
+            "total_files": 3
+          },
+          "tree": [
+            {
+              "depth": 1,
+              "language": "toml",
+              "language_kind": "data",
+              "language_role": "auxiliary",
+              "line_count": 3,
+              "path": "Cargo.toml",
+              "size_bytes": 42,
+              "type": "file"
+            },
+            {
+              "depth": 1,
+              "language": "toml",
+              "language_kind": "data",
+              "language_role": "auxiliary",
+              "line_count": 1,
+              "path": "clippy.toml",
+              "size_bytes": 33,
+              "type": "file"
+            },
+            {
+              "depth": 1,
+              "language": "toml",
+              "language_kind": "data",
+              "language_role": "auxiliary",
+              "line_count": 2,
+              "path": "rustfmt.toml",
+              "size_bytes": 33,
+              "type": "file"
+            }
+          ]
+        },
+        "read_order": [
+          "src/lib.rs",
+          "tests/parser_test.rs",
+          "src/parser.rs"
+        ],
+        "summary": {
+          "avg_depth": 2,
+          "by_kind": {
+            "programming": {
+              "file_count": 3,
+              "total_lines": 8
+            }
+          },
+          "by_language": {
+            "rust": {
+              "file_count": 3,
+              "kind": "programming",
+              "role": "primary",
+              "total_lines": 8
+            }
+          },
+          "max_depth": 2,
+          "total_files": 3
+        },
+        "tree": [
+          {
+            "depth": 2,
+            "language": "rust",
+            "language_kind": "programming",
+            "language_role": "primary",
+            "line_count": 5,
+            "path": "src/lib.rs",
+            "size_bytes": 69,
+            "type": "file"
+          },
+          {
+            "depth": 2,
+            "language": "rust",
+            "language_kind": "programming",
+            "language_role": "primary",
+            "line_count": 1,
+            "path": "src/parser.rs",
+            "size_bytes": 18,
+            "type": "file"
+          },
+          {
+            "depth": 2,
+            "language": "rust",
+            "language_kind": "programming",
+            "language_role": "primary",
+            "line_count": 2,
+            "path": "tests/parser_test.rs",
+            "size_bytes": 29,
+            "type": "file"
+          }
+        ]
+      },
+      "symbols": {
+        "auxiliary": {
+          "toml": {
+            "classes": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "constants": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "files": {
+              "codebase_specific": [],
+              "patterns": {
+                "PascalCase": {
+                  "count": 1,
+                  "pct": 33.3
+                },
+                "other": {
+                  "count": 2,
+                  "pct": 66.7
+                }
+              },
+              "total": 3
+            },
+            "functions": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            },
+            "keys_or_elements": {
+              "codebase_specific": [],
+              "patterns": {
+                "other": {
+                  "count": 4,
+                  "pct": 80
+                },
+                "snake_case": {
+                  "count": 1,
+                  "pct": 20
+                }
+              },
+              "total": 5
+            },
+            "types": {
+              "codebase_specific": [],
+              "patterns": {},
+              "total": 0
+            }
+          }
+        },
+        "rust": {
+          "classes": {
+            "codebase_specific": [],
+            "patterns": {
+              "PascalCase": {
+                "count": 1,
+                "pct": 100
+              }
+            },
+            "total": 1
+          },
+          "constants": {
+            "codebase_specific": [],
+            "patterns": {},
+            "total": 0
+          },
+          "enums": {
+            "codebase_specific": [],
+            "patterns": {},
+            "total": 0
+          },
+          "files": {
+            "codebase_specific": [],
+            "patterns": {
+              "other": {
+                "count": 2,
+                "pct": 66.7
+              },
+              "snake_case": {
+                "count": 1,
+                "pct": 33.3
+              }
+            },
+            "total": 3
+          },
+          "functions": {
+            "codebase_specific": [],
+            "patterns": {
+              "other": {
+                "count": 1,
+                "pct": 50
+              },
+              "snake_case": {
+                "count": 1,
+                "pct": 50
+              }
+            },
+            "total": 2
+          },
+          "impls": {
+            "codebase_specific": [],
+            "patterns": {},
+            "total": 0
+          },
+          "statics": {
+            "codebase_specific": [],
+            "patterns": {},
+            "total": 0
+          },
+          "structs": {
+            "codebase_specific": [],
+            "patterns": {
+              "PascalCase": {
+                "count": 1,
+                "pct": 100
+              }
+            },
+            "total": 1
+          },
+          "traits": {
+            "codebase_specific": [],
+            "patterns": {},
+            "total": 0
+          },
+          "types": {
+            "codebase_specific": [],
+            "patterns": {
+              "PascalCase": {
+                "count": 1,
+                "pct": 100
+              }
+            },
+            "total": 1
+          }
+        }
+      },
+      "tests": {
+        "auxiliary": {
+          "toml": {
+            "coverage_shape": {
+              "mapped": [],
+              "test_files_without_source_match": [],
+              "untested_source_files": [
+                "Cargo.toml",
+                "clippy.toml",
+                "rustfmt.toml"
+              ]
+            },
+            "fixtures": {
+              "conftest_locations": [],
+              "fixture_names": [],
+              "uses_conftest": false
+            },
+            "framework": "unknown",
+            "naming": {
+              "class_pattern": null,
+              "file_pattern": null,
+              "function_pattern": null
+            },
+            "representative_test": null,
+            "run_command": null,
+            "source_files": 3,
+            "structure": {
+              "location": "colocated",
+              "mirrors_source": false,
+              "test_dir": null
+            },
+            "test_files": 0
+          }
+        },
+        "rust": {
+          "coverage_shape": {
+            "mapped": [
+              {
+                "source": "src/parser.rs",
+                "test": "tests/parser_test.rs"
+              }
+            ],
+            "test_files_without_source_match": [],
+            "untested_source_files": [
+              "src/lib.rs"
+            ]
+          },
+          "fixtures": {
+            "conftest_locations": [],
+            "fixture_names": [],
+            "uses_conftest": false
+          },
+          "framework": "cargo test",
+          "naming": {
+            "class_pattern": null,
+            "file_pattern": "<module>_test.rs",
+            "function_pattern": "<description>"
+          },
+          "representative_test": "tests/parser_test.rs",
+          "run_command": "cargo test",
+          "source_files": 2,
+          "structure": {
+            "location": "separate_dirs",
+            "mirrors_source": true,
+            "test_dir": "tests/"
+          },
+          "test_files": 1
+        }
+      }
+    },
+    "budget": {
+      "follow_up_rounds": 2,
+      "input_tokens": 8000,
+      "mode": "standard",
+      "output_tokens": 1000
+    },
+    "facts": [
+      {
+        "category": "configuration",
+        "confidence": "verified",
+        "evidence": [],
+        "id": "configuration.signature",
+        "scope": "repository",
+        "value": {
+          "enabled": true,
+          "error": null,
+          "source": "default",
+          "valid": true
+        }
+      },
+      {
+        "category": "inventory",
+        "confidence": "verified",
+        "evidence": [
+          {
+            "path": "."
+          }
+        ],
+        "id": "inventory.roles",
+        "scope": "repository",
+        "value": {
+          "auxiliary": 2,
+          "configuration": 1,
+          "source": 2,
+          "test": 1
+        }
+      },
+      {
+        "category": "language",
+        "confidence": "verified",
+        "evidence": [
+          {
+            "path": "src/lib.rs"
+          },
+          {
+            "path": "src/parser.rs"
+          }
+        ],
+        "id": "language.rust",
+        "scope": "repository",
+        "value": "rust"
+      },
+      {
+        "category": "command",
+        "confidence": "inferred",
+        "evidence": [],
+        "id": "test.command.1",
+        "scope": "repository",
+        "value": "cargo test"
+      },
+      {
+        "category": "testing",
+        "confidence": "strong",
+        "evidence": [
+          {
+            "path": "tests/parser_test.rs"
+          }
+        ],
+        "id": "test.representative.rust",
+        "scope": "language:rust",
+        "value": {
+          "framework": "cargo test",
+          "representative_test": "tests/parser_test.rs",
+          "test_dir": "tests/"
+        }
+      },
+      {
+        "category": "tool",
+        "confidence": "verified",
+        "evidence": [
+          {
+            "path": "rustfmt.toml"
+          }
+        ],
+        "id": "tool.rust.formatter",
+        "scope": "language:rust",
+        "value": "rustfmt"
+      },
+      {
+        "category": "tool",
+        "confidence": "verified",
+        "evidence": [
+          {
+            "path": "clippy.toml"
+          }
+        ],
+        "id": "tool.rust.linter",
+        "scope": "language:rust",
+        "value": "clippy"
+      }
+    ],
+    "repository": {
+      "configuration": {
+        "error": null,
+        "signature": true,
+        "source": "default",
+        "valid": true
+      },
+      "dirty": false,
+      "revision": null,
+      "root": "/rust"
+    },
+    "schema_version": 4,
+    "scope_evidence": [
+      {
+        "ancestors": [],
+        "excluded_siblings": [],
+        "fallback": ".",
+        "graph_files": [
+          "src/lib.rs",
+          "src/parser.rs"
+        ],
+        "inherited_files": [],
+        "local_files": [
+          "Cargo.toml",
+          "clippy.toml",
+          "rustfmt.toml",
+          "src/lib.rs",
+          "src/parser.rs",
+          "tests/parser_test.rs"
+        ],
+        "parent": ".",
+        "path": "."
+      }
+    ],
+    "scopes": [
+      {
+        "files": {
+          "operational": null,
+          "reference": null
+        },
+        "markers": [],
+        "parent": ".",
+        "path": ".",
+        "resolution": {
+          "ancestors": [],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "candidate"
+      }
+    ]
+  },
+  "validation": {
+    "configuration": {
+      "configured_signature": true,
+      "error": null,
+      "mode": "auto",
+      "signature": true,
+      "source": "default",
+      "valid": true
+    },
+    "errors": [],
+    "files": {
+      "operational": "AGENTS.md",
+      "reference": null
+    },
+    "findings": [],
+    "scopes": [
+      {
+        "files": {
+          "operational": "AGENTS.md",
+          "reference": null
+        },
+        "markers": [],
+        "parent": ".",
+        "path": ".",
+        "resolution": {
+          "ancestors": [],
+          "fallback": ".",
+          "precedence": "nearest-scope-wins"
+        },
+        "status": "managed"
+      }
+    ],
+    "valid": true,
+    "validated_scopes": [],
+    "warnings": []
+  }
+}
