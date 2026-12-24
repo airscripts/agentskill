@@ -250,6 +250,9 @@ replace_programs() {
 
 # It also runs when somebody interrupts the moves, so the files say how far they came.
 put_back() {
+    # Another interruption here would leave two versions.
+    trap '' INT TERM HUP
+
     replacing=''
 
     if [ -e "$new_alias" ] || [ ! -e "$new" ]; then
@@ -316,6 +319,8 @@ $cargo_way"
 }
 
 clean_up() {
+    trap '' INT TERM HUP
+
     [ -z "$replacing" ] || put_back || true
 
     rm -rf "$folder"
