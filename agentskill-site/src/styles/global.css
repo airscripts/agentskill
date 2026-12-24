@@ -382,7 +382,7 @@
   }
 
   .code pre {
-    flex: 1 1 18rem;
+    flex: 1 1 min(100%, 18rem);
     min-width: 0;
   }
 
@@ -803,6 +803,7 @@
 
   .prose :is(ul, ol) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.625rem;
     padding-left: 1.5rem;
   }
