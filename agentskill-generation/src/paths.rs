@@ -4,9 +4,11 @@
 //! something else gives no finding. The rules are in `agentskill-docs/validation.md`.
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
-use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+
+use agentskill_analyzers::{git_output, ignored_paths};
+use agentskill_core::error::{AgentskillError, Result};
+use agentskill_core::fs::{MAX_FILE_BYTES, Place, locate, read_repo_text};
 
 use crate::markdown::Parts;
 
@@ -268,13 +270,42 @@ impl Repository {
         &self.root
     }
 
+    /// Whether something is at this path. One that leads out of the repository counts as there,
+    /// whatever is outside, because it cannot be judged from here.
+    pub(crate) fn has(&self, path: &Path) -> bool {
+        locate(&self.root, path) != Place::Missing
+    }
+
+    /// Whether there is a document to read. A link out of the repository counts, so that reading
+    /// it says what is wrong.
+    pub(crate) fn has_document(&self, path: &Path) -> bool {
+        match locate(&self.root, path) {
+            Place::Inside(path) => path.is_file(),
+            Place::Outside => true,
+            Place::Missing => false,
+        }
+    }
+
+    pub(crate) fn read(&self, path: &Path) -> Result<String> {
+        match locate(&self.root, path) {
+            Place::Inside(path) => Ok(read_repo_text(&self.root, &path, MAX_FILE_BYTES)?),
+
+            Place::Outside => Err(AgentskillError::InvalidPath(format!(
+                "{} leads out of the repository",
+                path.strip_prefix(&self.root).unwrap_or(path).display()
+            ))),
+
+            Place::Missing => Err(std::io::Error::from(std::io::ErrorKind::NotFound).into()),
+        }
+    }
+
     /// `None` when there are too many files.
     fn listing(&self) -> Option<&Listing> {
         self.listing
             .get_or_init(|| {
                 let mut listing = Listing::default();
 
-                listing.add(&self.root, "").then_some(listing)
+                listing.add(self, &self.root, "").then_some(listing)
             })
             .as_ref()
     }
@@ -298,7 +329,7 @@ impl Repository {
                 .into_iter()
                 .flatten()
                 .filter(|link| link.as_str() == folder || link.ends_with(&format!("/{folder}")))
-                .any(|link| self.root.join(link).join(rest).exists())
+                .any(|link| self.has(&self.root.join(link).join(rest)))
         })
     }
 
@@ -337,7 +368,9 @@ impl Repository {
     /// The folders of other repositories in this one, also without their files.
     fn submodules(&self) -> &HashSet<String> {
         self.submodules.get_or_init(|| {
-            let named = std::fs::read_to_string(self.root.join(".gitmodules")).unwrap_or_default();
+            let named = self
+                .read(&self.root.join(".gitmodules"))
+                .unwrap_or_default();
 
             let named = named
                 .lines()
@@ -350,13 +383,8 @@ impl Repository {
                 .map(|path| path.trim().trim_matches('"').to_string());
 
             // One can be in the index without a line in that file.
-            let index = Command::new("git")
-                .arg("-C")
-                .arg(&self.root)
-                .args(["ls-files", "--stage", "-z"])
-                .stderr(Stdio::null())
-                .output()
-                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            let index = git_output(&self.root, &["ls-files", "--stage", "-z"])
+                .map(|output| String::from_utf8_lossy(&output).into_owned())
                 .unwrap_or_default();
 
             let linked = index
@@ -385,7 +413,7 @@ impl Repository {
         folders_of(path).any(|folder| {
             self.submodules().contains(folder)
                 || listing.is_link(folder)
-                || self.root.join(folder).join(".git").exists()
+                || self.has(&self.root.join(folder).join(".git"))
         })
     }
 
@@ -396,44 +424,12 @@ impl Repository {
             return HashSet::new();
         }
 
-        self.ask_git(paths).unwrap_or_default()
-    }
-
-    fn ask_git(&self, paths: &[&str]) -> Option<HashSet<String>> {
-        let mut git = Command::new("git")
-            .arg("-C")
-            .arg(&self.root)
-            .args(["check-ignore", "--stdin", "-z"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-
-        let mut input = git.stdin.take()?;
-        let question = paths
-            .iter()
-            .map(|path| format!("{path}\0"))
-            .collect::<String>();
-
-        // Git answers while it reads, so both have to go on at the same time.
-        let writer = std::thread::spawn(move || input.write_all(question.as_bytes()));
-        let output = git.wait_with_output().ok()?;
-        let _ = writer.join();
-
-        // 1 is the answer that none is ignored.
-        matches!(output.status.code(), Some(0 | 1)).then(|| {
-            String::from_utf8_lossy(&output.stdout)
-                .split('\0')
-                .filter(|path| !path.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
+        ignored_paths(&self.root, paths).unwrap_or_default()
     }
 }
 
 impl Listing {
-    fn add(&mut self, folder: &Path, prefix: &str) -> bool {
+    fn add(&mut self, repository: &Repository, folder: &Path, prefix: &str) -> bool {
         let Ok(children) = std::fs::read_dir(folder) else {
             return true;
         };
@@ -448,7 +444,14 @@ impl Listing {
                 continue;
             }
 
-            if kind.is_ok_and(|kind| kind.is_symlink()) && !child.path().is_file() {
+            // Only a link to a file in the repository is known to hold nothing.
+            let is_open_link = kind.is_ok_and(|kind| kind.is_symlink())
+                && !matches!(
+                    locate(&repository.root, &child.path()),
+                    Place::Inside(target) if target.is_file()
+                );
+
+            if is_open_link {
                 self.links
                     .entry(name.clone())
                     .or_default()
@@ -459,7 +462,7 @@ impl Listing {
             self.count += 1;
 
             if self.count > MAX_ENTRIES
-                || is_folder && !self.add(&child.path(), &format!("{path}/"))
+                || is_folder && !self.add(repository, &child.path(), &format!("{path}/"))
             {
                 return false;
             }
@@ -535,7 +538,7 @@ pub(crate) fn missing(repository: &Repository, folder: &Path, parts: &Parts) -> 
     for link in &parts.links {
         if let Some((link, target)) = link_path(repository, folder, link)
             && !reported.contains(&link)
-            && !repository.root.join(&target).exists()
+            && !repository.has(&repository.root.join(&target))
             && !repository.is_elsewhere(&target)
         {
             reported.insert(link.clone());
@@ -635,7 +638,8 @@ fn is_path(repository: &Repository, folder: &Path, word: &str) -> bool {
     };
 
     // `example.com/file.md` is an address, and `owner/name.js` a project.
-    let first_exists = folder.join(first).exists() || repository.root.join(first).exists();
+    let first_exists =
+        repository.has(&folder.join(first)) || repository.has(&repository.root.join(first));
 
     if has_file_ending(word) {
         return first_exists || SOURCE_FOLDERS.contains(&first);
@@ -675,7 +679,7 @@ fn missing_code_path(repository: &Repository, folder: &Path, word: &str) -> Opti
 
         candidates
             .iter()
-            .any(|path| repository.root.join(other(path)).exists())
+            .any(|path| repository.has(&repository.root.join(other(path))))
             || repository.has_ending(&other(word))
     };
 
@@ -723,7 +727,7 @@ fn link_path(repository: &Repository, folder: &Path, link: &str) -> Option<(Stri
         && path.contains('/')
         && target
             .split_once('/')
-            .is_some_and(|(first, _)| repository.root.join(first).exists());
+            .is_some_and(|(first, _)| repository.has(&repository.root.join(first)));
 
     (has_file_ending(&path) || is_folder).then_some((path, target))
 }

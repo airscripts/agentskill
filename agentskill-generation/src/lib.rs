@@ -93,7 +93,7 @@ pub fn validate_with_mode_and_scopes(
     let operational = root.join("AGENTS.md");
     let reference = root.join("AGENTS.reference.md");
 
-    if operational.is_file() {
+    if checks.repository.has_document(&operational) {
         findings.extend(checks.structure_findings(&operational)?);
         findings.extend(checks.current_findings(&operational)?);
     } else {
@@ -106,7 +106,7 @@ pub fn validate_with_mode_and_scopes(
         ));
     }
 
-    if reference.is_file() {
+    if checks.repository.has_document(&reference) {
         findings.extend(checks.structure_findings(&reference)?);
         findings.extend(checks.current_findings(&reference)?);
     }
@@ -152,7 +152,7 @@ pub fn validate_with_mode_and_scopes(
         "configuration": configuration_value(&checks.configuration, mode),
         "files": {
             "operational": "AGENTS.md",
-            "reference": reference.is_file().then_some("AGENTS.reference.md"),
+            "reference": checks.repository.has_document(&reference).then_some("AGENTS.reference.md"),
         },
         "scopes": scopes,
         "validated_scopes": validated,
@@ -187,14 +187,14 @@ pub fn drift_with_mode_and_scopes(
     let operational = root.join("AGENTS.md");
     let reference = root.join("AGENTS.reference.md");
 
-    if !operational.is_file() {
+    if !checks.repository.has_document(&operational) {
         return Err(AgentskillError::InvalidPath("AGENTS.md not found".into()));
     }
 
     let mut issues = checks.current_findings(&operational)?;
     let mut referenced = checks.referenced_paths(&operational)?;
 
-    if reference.is_file() {
+    if checks.repository.has_document(&reference) {
         issues.extend(checks.current_findings(&reference)?);
         issues.extend(checks.provenance_drift(&reference)?);
         referenced.extend(checks.referenced_paths(&reference)?);
@@ -215,8 +215,8 @@ pub fn drift_with_mode_and_scopes(
     })?;
 
     let provenance = |label| -> Result<Option<String>> {
-        Ok(if reference.is_file() {
-            provenance_field(&read_document(&reference)?, label)
+        Ok(if checks.repository.has_document(&reference) {
+            provenance_field(&checks.repository.read(&reference)?, label)
         } else {
             None
         })
@@ -298,7 +298,7 @@ impl Checks {
     }
 
     fn referenced_paths(&self, document: &Path) -> Result<BTreeSet<String>> {
-        let parts = markdown::parts(&read_document(document)?);
+        let parts = markdown::parts(&self.repository.read(document)?);
         let folder = document.parent().unwrap_or(self.root());
 
         Ok(paths::referenced(&self.repository, folder, &parts)
@@ -308,7 +308,7 @@ impl Checks {
 
     /// What can become wrong while a document stays the same.
     fn current_findings(&self, document: &Path) -> Result<Vec<Value>> {
-        let content = read_document(document)?;
+        let content = self.repository.read(document)?;
         let parts = markdown::parts(&content);
         let display = self.display(document);
         let folder = document.parent().unwrap_or(self.root());
@@ -322,8 +322,12 @@ impl Checks {
         // A nested document can name the reference at the root.
         let misses_reference = is_operational
             && content.contains("AGENTS.reference.md")
-            && !folder.join("AGENTS.reference.md").is_file()
-            && !self.root().join("AGENTS.reference.md").is_file();
+            && !self
+                .repository
+                .has_document(&folder.join("AGENTS.reference.md"))
+            && !self
+                .repository
+                .has_document(&self.root().join("AGENTS.reference.md"));
 
         if misses_reference {
             add(
@@ -380,7 +384,7 @@ impl Checks {
 
     /// What only a change of the document itself makes wrong.
     fn structure_findings(&self, document: &Path) -> Result<Vec<Value>> {
-        let content = read_document(document)?;
+        let content = self.repository.read(document)?;
         let display = self.display(document);
         let is_operational = document.ends_with("AGENTS.md");
         let sections = parse(&content).sections;
@@ -425,7 +429,9 @@ impl Checks {
         }
 
         if is_operational
-            && document.with_file_name("AGENTS.reference.md").is_file()
+            && self
+                .repository
+                .has_document(&document.with_file_name("AGENTS.reference.md"))
             && !content.contains("AGENTS.reference.md")
         {
             add(
@@ -466,7 +472,7 @@ impl Checks {
 
     /// Whether a reference comes from this program and this commit.
     fn provenance_drift(&self, reference: &Path) -> Result<Vec<Value>> {
-        let content = read_document(reference)?;
+        let content = self.repository.read(reference)?;
         let display = self.display(reference);
         let evidence = self.evidence()?;
         let mut findings = Vec::new();
@@ -530,7 +536,7 @@ impl Checks {
             let operational = folder.join("AGENTS.md");
             let reference = folder.join("AGENTS.reference.md");
 
-            if !operational.is_file() {
+            if !self.repository.has_document(&operational) {
                 findings.push(finding(
                     "missing_scoped_document",
                     "info",
@@ -542,7 +548,7 @@ impl Checks {
                 continue;
             }
 
-            let content = read_document(&operational)?;
+            let content = self.repository.read(&operational)?;
 
             if !has_scope_metadata(&content) {
                 findings.push(finding(
@@ -570,7 +576,7 @@ impl Checks {
 
             check(&operational, findings)?;
 
-            if reference.is_file() {
+            if self.repository.has_document(&reference) {
                 check(&reference, findings)?;
             }
         }
@@ -582,7 +588,7 @@ impl Checks {
         };
 
         findings.extend(relationship_findings(
-            self.root(),
+            &self.repository,
             &scopes["scopes"],
             &all_scopes["scopes"],
         )?);
@@ -665,7 +671,12 @@ fn scope_metadata_value(body: &str, key: &str) -> Option<String> {
     })
 }
 
-fn relationship_findings(root: &Path, scopes: &Value, all_scopes: &Value) -> Result<Vec<Value>> {
+fn relationship_findings(
+    repository: &Repository,
+    scopes: &Value,
+    all_scopes: &Value,
+) -> Result<Vec<Value>> {
+    let root = repository.root();
     let mut findings = Vec::new();
 
     for scope in scopes.as_array().into_iter().flatten() {
@@ -675,7 +686,7 @@ fn relationship_findings(root: &Path, scopes: &Value, all_scopes: &Value) -> Res
         }
 
         let local_path = root.join(path).join("AGENTS.md");
-        let local_rules = managed_rules(&read_document(&local_path)?);
+        let local_rules = managed_rules(&repository.read(&local_path)?);
         let Some(ancestor) = scope["resolution"]["ancestors"]
             .as_array()
             .into_iter()
@@ -683,7 +694,7 @@ fn relationship_findings(root: &Path, scopes: &Value, all_scopes: &Value) -> Res
             .filter_map(Value::as_str)
             .find(|ancestor| {
                 if *ancestor == "." {
-                    root.join("AGENTS.md").is_file()
+                    repository.has_document(&root.join("AGENTS.md"))
                 } else {
                     all_scopes
                         .as_array()
@@ -692,7 +703,7 @@ fn relationship_findings(root: &Path, scopes: &Value, all_scopes: &Value) -> Res
                         .any(|candidate| {
                             candidate["path"] == *ancestor
                                 && candidate["status"] == "managed"
-                                && root.join(ancestor).join("AGENTS.md").is_file()
+                                && repository.has_document(&root.join(ancestor).join("AGENTS.md"))
                         })
                 }
             })
@@ -706,7 +717,7 @@ fn relationship_findings(root: &Path, scopes: &Value, all_scopes: &Value) -> Res
             root.join(ancestor).join("AGENTS.md")
         };
 
-        let ancestor_rules = managed_rules(&read_document(&ancestor_path)?);
+        let ancestor_rules = managed_rules(&repository.read(&ancestor_path)?);
         for rule in local_rules.intersection(&ancestor_rules) {
             let mut issue = finding(
                 "duplicated_inherited_rule",
@@ -920,10 +931,6 @@ fn finding(
     }
 
     Value::Object(value)
-}
-
-fn read_document(path: &Path) -> Result<String> {
-    Ok(std::fs::read_to_string(path)?)
 }
 
 fn approximate_tokens(content: &str) -> usize {

@@ -1,7 +1,8 @@
-use std::collections::{BTreeSet, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
+use std::path::Path;
 
-use agentskill_core::{Result, error::validate_repo, fs::collect_files};
+use agentskill_core::fs::{collect_files, read_repo_text};
+use agentskill_core::{Result, error::validate_repo};
 use serde_json::{Map, Value, json};
 
 const PRETTIER_FILES: &[&str] = &[
@@ -40,6 +41,7 @@ const PROJECT_FILE_ENDINGS: &[&str] = &[
 ];
 
 const MAX_CONFIG_READ_BYTES: usize = 32_000;
+const MAX_MARKER_SEARCH_DEPTH: usize = 32;
 
 pub fn run(repo: &str) -> Result<Value> {
     let root = validate_repo(repo)?;
@@ -738,19 +740,16 @@ fn source_roots(root: &Path, names: &[&str]) -> Vec<String> {
 /// The names of the project files in the repository, each once and sorted.
 fn project_files(root: &Path) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    let mut linked = HashSet::new();
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
 
-    collect_project_files(&root, &root, &mut linked, &mut names);
+    collect_project_files(root, 0, &mut names);
     names
 }
 
-fn collect_project_files(
-    root: &Path,
-    directory: &Path,
-    linked: &mut HashSet<PathBuf>,
-    names: &mut BTreeSet<String>,
-) {
+fn collect_project_files(directory: &Path, depth: usize, names: &mut BTreeSet<String>) {
+    if depth > MAX_MARKER_SEARCH_DEPTH {
+        return;
+    }
+
     let Ok(entries) = directory.read_dir() else {
         return;
     };
@@ -759,46 +758,26 @@ fn collect_project_files(
     tests::FOLDERS.with(|count| count.set(count.get() + 1));
 
     for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+
+        // The type of the entry itself, not of what a link points at: a link to a parent
+        // makes the walk endless, and a link to another folder lists names from outside.
         let Ok(kind) = entry.file_type() else {
             continue;
         };
 
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
         let is_project_file = PROJECT_FILE_ENDINGS
             .iter()
             .any(|ending| name.ends_with(ending));
 
         if kind.is_dir() {
             if !name.starts_with('.') {
-                collect_project_files(root, &path, linked, names);
+                collect_project_files(&entry.path(), depth + 1, names);
             }
-        } else if kind.is_symlink() && path.is_dir() {
-            let Ok(target) = path.canonicalize() else {
-                continue;
-            };
-
-            // Links can lead to the same folder many times, or back to where they are.
-            let is_new = !name.starts_with('.')
-                && !is_walked(root, &target)
-                && linked.insert(target.clone());
-
-            if is_new {
-                collect_project_files(root, &target, linked, names);
-            }
-        } else if is_project_file && path.is_file() {
+        } else if kind.is_file() && is_project_file {
             names.insert(name);
         }
     }
-}
-
-/// Whether the walk from the root comes to this folder without a link.
-fn is_walked(root: &Path, folder: &Path) -> bool {
-    folder.strip_prefix(root).is_ok_and(|below| {
-        below
-            .components()
-            .all(|part| !part.as_os_str().to_string_lossy().starts_with('.'))
-    })
 }
 
 fn with_endings(names: &BTreeSet<String>, endings: &[&str]) -> Vec<String> {
@@ -832,11 +811,7 @@ fn tool(name: &str, config_file: &str, settings: Value) -> Value {
 }
 
 fn read(root: &Path, name: &str) -> String {
-    std::fs::read(root.join(name))
-        .map(|bytes| {
-            String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_CONFIG_READ_BYTES)]).into_owned()
-        })
-        .unwrap_or_default()
+    read_repo_text(root, &root.join(name), MAX_CONFIG_READ_BYTES).unwrap_or_default()
 }
 
 fn parse_json(content: &str) -> Value {
@@ -1040,30 +1015,22 @@ mod tests {
             std::fs::write(root.join(name), "").unwrap();
         }
 
-        #[cfg_attr(not(unix), allow(unused_mut))]
-        let (mut folders, mut markers) = (4, vec!["App.csproj", "App.sln"]);
-
-        // Links that lead back, to the same folder twice, and into a hidden one.
+        // Links lead back, to a folder that is read anyway, and into a hidden one.
         #[cfg(unix)]
         {
-            for (target, link) in [
-                (".", "a/back"),
-                ("a", "c/a"),
-                (".hidden/d", "x"),
-                (".hidden/d", "y"),
-            ] {
+            for (target, link) in [(".", "a/back"), ("a", "c/a"), (".hidden/d", "x")] {
                 std::os::unix::fs::symlink(root.join(target), root.join(link)).unwrap();
             }
-
-            folders += 1;
-            markers.push("Lib.csproj");
         }
 
         let before = FOLDERS.get();
         let config = run(root.to_str().unwrap()).unwrap();
 
-        assert_eq!(FOLDERS.get() - before, folders);
-        assert_eq!(config["csharp"]["project_markers"], json!(markers));
+        assert_eq!(FOLDERS.get() - before, 4);
+        assert_eq!(
+            config["csharp"]["project_markers"],
+            json!(["App.csproj", "App.sln"])
+        );
     }
 
     #[test]

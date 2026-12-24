@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::Command;
 
 use agentskill_core::config::{ConfigSource, RepositoryConfig, load as load_config};
-use agentskill_core::fs::{FileRole, RepoFile};
+use agentskill_core::fs::{FileRole, MAX_FILE_BYTES, RepoFile, read_repo_text};
 use serde_json::{Value, json};
 
 use crate::common::RepoSnapshot;
+use crate::git_command::{git_output, is_dirty};
 
 use agentskill_core::Result;
 
@@ -210,21 +210,11 @@ fn graph_related_files(analysis: &Value, local: &[String], scope: &str) -> Vec<S
 }
 
 fn repository_metadata(root: &Path, configuration: &RepositoryConfig) -> Value {
-    let revision = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(root)
-        .output()
+    let revision = git_output(root, &["rev-parse", "HEAD"])
         .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
+        .map(|output| String::from_utf8_lossy(&output).trim().to_string());
 
-    let dirty = Command::new("git")
-        .args(["status", "--porcelain"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .is_some_and(|output| !output.stdout.is_empty());
+    let dirty = is_dirty(root);
 
     json!({
         "root": root,
@@ -418,7 +408,7 @@ fn command_confidence(root: &Path, command: &str) -> &'static str {
 fn command_evidence(root: &Path, command: &str) -> Vec<Value> {
     for name in ["Makefile", "makefile", "GNUmakefile"] {
         let path = root.join(name);
-        if std::fs::read_to_string(&path)
+        if read_repo_text(root, &path, MAX_FILE_BYTES)
             .ok()
             .is_some_and(|content| content.contains(command))
         {
@@ -426,7 +416,7 @@ fn command_evidence(root: &Path, command: &str) -> Vec<Value> {
         }
     }
 
-    if std::fs::read_to_string(root.join("package.json"))
+    if read_repo_text(root, &root.join("package.json"), MAX_FILE_BYTES)
         .ok()
         .is_some_and(|content| content.contains(command))
     {

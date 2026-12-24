@@ -61,9 +61,9 @@ Nothing is deployed yet. The `Deploy` job runs only on `main`, never for a pull
 request, and only when the repository variable `SITE_DEPLOY` is `true`. To turn it
 on:
 
-1. Choose the address and set it in `site.config.mjs`. The address there now is a
-   placeholder, and the job refuses it.
-2. Create a Cloudflare Pages project named `agentskill` with that address.
+1. Create a Cloudflare Pages project named `agentskill`.
+2. Give it the custom domain `agentskill.airscript.it`, the address in
+   `site.config.mjs`.
 3. Add the repository secrets `CLOUDFLARE_API_TOKEN` (with the Cloudflare Pages
    Edit permission) and `CLOUDFLARE_ACCOUNT_ID`.
 4. Set the repository variable `SITE_DEPLOY` to `true`.

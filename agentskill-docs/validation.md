@@ -80,9 +80,10 @@ There is no finding for these, because they can be right:
 
 - Files that Git ignores, and everything in folders that tools fill, such as
   `target`, `dist`, `vendor`, and `node_modules`. When Git fails, its ignored files are
-  reported like all others.
+  reported like all others. So are those of a repository that keeps its Git folder or its
+  objects elsewhere, whose Git data is [not read](./architecture.md).
 - Paths in a submodule, in another repository below this one, or in a linked folder.
-- Paths that leave the repository, or start with `/` or `~` between backticks.
+- Paths that leave the repository, by `..` or through a link, or start with `/` or `~` between backticks.
 - Patterns such as `src/**/*.js`, whether a file matches or not. A rule often names
   what must not be there.
 - Examples: names with `foo`, `baz`, `qux`, or `example`, names that start with
@@ -94,6 +95,9 @@ There is no finding for these, because they can be right:
   and `example.com/file.md`. A program can write the first one somewhere else.
 - Names without a folder between backticks, such as `config.toml`, for the same
   reason.
+
+Nothing outside the repository is looked at, so a report never tells whether something is
+there.
 
 Blocks of code are not read for paths, whether they are fenced or indented. As in
 Markdown, a backtick that is never closed ends at the next one in its paragraph or
@@ -114,7 +118,8 @@ checked. A block is read until its first `cd` or `<<`. When lines in it start wi
   beside the document, at the root, or in another folder. There is no finding for a
   command with an option, where Makefiles are only in other folders, where the one
   beside the document or at the root includes others or takes targets from variables
-  or patterns, or where a tool such as CMake makes it.
+  or patterns, or where a tool such as CMake makes it. A Makefile that leads out of the
+  repository or has more than a megabyte is not judged, and neither is a target outside.
 - `cargo` needs a `Cargo.toml` anywhere in the repository, except for commands such
   as `cargo install`.
 - All other commands pass.

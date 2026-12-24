@@ -3,6 +3,8 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::fs::{MAX_FILE_BYTES, read_repo_text};
+
 const CONFIG_FILE: &str = "agentskill.toml";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +89,7 @@ const fn default_signature() -> bool {
 
 pub fn load(root: &Path) -> RepositoryConfig {
     let path = root.join(CONFIG_FILE);
-    let content = match std::fs::read_to_string(&path) {
+    let content = match read_repo_text(root, &path, MAX_FILE_BYTES) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Default::default(),
         Err(error) => return RepositoryConfig::invalid(error),

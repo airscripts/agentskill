@@ -15,6 +15,15 @@ The filesystem walker excludes dependency, cache, build, and generated trees,
 sorts paths deterministically, classifies file roles, and caps file count and
 text reads.
 
+The target repository is also untrusted. The file walk skips links; a file read by
+name must be a regular file inside the repository; a path that a document names is
+followed link by link only up to where it leaves the repository; and Git runs with the programs
+that the repository's own configuration could start (file system monitor, content
+filters, signature checker, remote transports) switched off, a time limit, and a
+check that the Git folder and its objects belong to the scanned folder. A repository
+that keeps them elsewhere (`--separate-git-dir`, `--reference`, a linked `.git`, a
+bare repository) therefore yields no Git evidence; linked worktrees and submodules do.
+
 ```text
 agentskill-core/
   errors, language registry, filesystem snapshots, document parsing, output
