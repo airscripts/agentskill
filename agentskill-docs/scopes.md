@@ -28,7 +28,8 @@ the nearest one wins. Each scope reports its `parent`, its `ancestors`, and its
 `fallback`, which is the nearest managed scope above it.
 
 Keep a shared rule in the highest scope it holds for, and do not repeat it below.
-[`validate`](./validation.md) reports repeated and conflicting rules.
+[`validate`](./validation.md) reports a rule that is repeated word for word, and a
+rule that starts with `never` where the inherited one starts with `always`.
 
 ## Scope Metadata
 
@@ -54,7 +55,14 @@ agentskill evidence <repo> --scope packages/api --pretty
 agentskill validate <repo> --scope packages/api --scope packages/web
 ```
 
-A path that does not exist or leaves the repository is an error.
+| Command | With `--scope` |
+| --- | --- |
+| `scopes` | Lists only the selected folders. |
+| `evidence` | Limits `scopes` and `scope_evidence` to the selected folders. The facts and the output of the analyzers stay those of the whole repository. |
+| `validate`, `drift` | Check the root as always, and of the nested documents only the selected ones. |
+
+A folder that does not exist or lies outside the repository is an error. A
+selected project folder without an `AGENTS.md` is only a note.
 
 For each scope, `evidence` lists its own files, the files it inherits from, the
 files connected by imports, and the sibling files that it leaves out.

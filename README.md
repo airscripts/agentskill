@@ -159,7 +159,7 @@ agentskill scan <repo> --pretty
 agentskill measure <repo> --lang rust --pretty
 agentskill validate <repo> --signature auto
 agentskill drift <repo> --signature auto
-agentskill version
+agentskill --version
 ```
 
 Use `agsk` in place of `agentskill` for every command. `--pretty` formats JSON,

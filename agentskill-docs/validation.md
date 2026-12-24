@@ -11,44 +11,70 @@ agentskill drift <repo> --pretty
 | Topic | `validate` | `drift` |
 | --- | --- | --- |
 | Question | Is the document correct? | Is it still current? |
-| Findings | Fail the command with exit status `1`. | Are advice, and the exit status stays `0`. |
+| Result | `valid`, which is false after an error. | `stale`, which is true after an error or a warning. |
+| Exit status | `1` after an error. | `0`, whatever it finds. |
 | Use | Before a commit, and in CI. | On a schedule, or after larger changes. |
 
-Warnings and notes do not fail `validate`, only errors do.
+`drift` has nothing to compare when the root has no `AGENTS.md`, or when
+`agentskill.toml` cannot be read. It then prints an error and exits with `1`.
 
-## What Validate Checks
+## What They Check
 
-- The document exists, and the reference that it links to does too.
-- Each heading occurs once, and there is exactly one `## Free Region`.
-- Local paths exist, and the file ends with a newline.
-- `AGENTS.md` has at most 1,500 tokens. Above 1,000 there is a warning. Tokens
-  are estimated from the number of words.
-- The signature is present, or absent where it is turned off.
-- Facts that a rule names exist in the evidence, and are not only inferred.
-- `make`, `cargo`, and `agentskill` commands have support in the repository, such
-  as a target in the `Makefile`.
-- `AGENTS.reference.md` has a `## Provenance And Decisions` section with every
-  field.
-- Nested documents describe their scope, and do not repeat or contradict the
-  rules that they inherit.
+| Check | `validate` | `drift` |
+| --- | --- | --- |
+| The root has an `AGENTS.md`. | Error | Stops |
+| Each heading occurs once, and `AGENTS.md` has one `## Free Region`. | Error | No |
+| `AGENTS.md` has at most 1,500 tokens. | Error | No |
+| `AGENTS.md` has at most 1,000 tokens. | Warning | No |
+| The file ends with a newline. | Warning | No |
+| `AGENTS.md` names its `AGENTS.reference.md`, and the file exists. | Error | No |
+| Paths in code exist. | Error | Error, in the root only |
+| The signature is there, or absent where it is turned off. | Error | Error |
+| Facts that the document names are in the evidence. | Error, only beside a reference | Error |
+| Those facts are not merely inferred or uncertain. | Warning, only beside a reference | Warning |
+| `make`, `cargo`, and `agentskill` commands have support. | Warning, in nested documents only beside a reference | Warning |
+| The reference has `## Provenance And Decisions` with every field. | Error | Error, in the root only |
+| The reference comes from this version of Agentskill. | No | Warning |
+| The reference comes from this commit. | No | Note |
 
-## What Drift Reports
+"Beside a reference" means that the same folder has an `AGENTS.reference.md`.
+Tokens are estimated from the number of words. A new commit alone is only a note,
+since most commits do not change guidance.
 
-`drift` collects the evidence again and compares. A document is `stale` when a
-path is broken, when its reference comes from another version of Agentskill, or
-when another check finds a problem. A new commit alone is only a note, since most
-commits do not change guidance.
+Nested documents have checks of their own:
+
+| Check | `validate` | `drift` |
+| --- | --- | --- |
+| The `## Scope` section names the right path, parent, and inheritance. | Error | No |
+| There is a `## Scope` section. | Warning | Warning |
+| No rule contradicts an inherited one. | Warning | Warning |
+| No rule repeats an inherited one. | Note | Note |
+| A project folder has guidance. | Note | Note |
+
+## What They Do Not Notice
+
+- **Links:** paths are read only from code, so a Markdown link to a missing file
+  passes. In code, every word with a `/` counts as a path, and every word that
+  ends in `.rs`, `.toml`, `.yml`, `.yaml`, or `.md`. A pattern such as `src/*.rs`
+  is therefore reported as missing.
+- **Commands in code blocks:** a block that names its language, such as `bash`, is
+  not searched for commands. Write a command as inline code to have it checked.
+- **Other commands:** `npm`, `pytest`, and all others pass. `make` needs the target
+  in the `Makefile`. `cargo`, `agentskill`, and `agsk` only need a `Cargo.toml` in
+  the folder of the document.
+- **Contradictions in other words:** two rules contradict each other only when they
+  are the same after `always` and `never`, `must` and `must not`, or `do` and
+  `do not` at their start.
+- **Nested documents without `## Scope`:** nothing else in them is checked.
 
 ## Scopes And Signatures
 
-Both commands check every managed scope. Limit them with `--scope`, as described
-in [Scopes](./scopes.md):
+Both commands check the root and every nested document. `--scope` limits the
+nested ones, as described in [Scopes](./scopes.md#work-on-one-scope):
 
 ```bash
 agentskill validate <repo> --scope packages/api --signature auto
 ```
-
-A project folder without guidance is only a note.
 
 `--signature auto` follows `agentskill.toml`, which can turn the footer off with
 `signature = false`. Use `on` or `off` to decide for one run without a change to
@@ -57,7 +83,11 @@ that file.
 ## Check In CI
 
 This repository provides a GitHub Action for each command. Pin the Action to a
-commit, and Agentskill to a release:
+commit, and Agentskill to a release.
+
+The Actions of release 2.1.0 cannot install the program, and the fix is not
+released yet. Until it is, pin a commit of `main` that has `install.sh` in its
+root folder, not the commit of the tag `2.1.0`. The program itself can be 2.1.0:
 
 ```yaml
 - uses: actions/checkout@v7
@@ -71,8 +101,8 @@ commit, and Agentskill to a release:
     version: 2.1.0
 ```
 
-`validate` fails the job when a document is invalid, and `drift` does not. Both
-write a summary of the job and return the path of their JSON report as the output
+`validate` fails the job when a document is invalid. `drift` fails it only when the
+command cannot run, such as without an `AGENTS.md`. Both write a summary of the job and return the path of their JSON report as the output
 `report-path`. `drift` also returns `stale`.
 
 A Linux runner needs glibc 2.39 or newer for releases up to 2.1.0, such as
