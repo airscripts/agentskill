@@ -243,3 +243,18 @@ fn validates_and_writes_safe_output_paths() {
     assert!(relative.exists());
     std::fs::remove_dir_all(output).unwrap();
 }
+
+#[test]
+fn comments_in_blocks_of_code_are_no_headings() {
+    let document = agentskill_core::document::parse(
+        "# One\n\n```bash\n# Install\n```\n\n~~~~\n```\n# Install\n~~~\n~~~~\n\n## Two\n\n```a`b``` text\n\n## Three\n",
+    );
+
+    let headings = document
+        .sections
+        .iter()
+        .map(|section| section.heading.as_str())
+        .collect::<Vec<_>>();
+
+    assert_eq!(headings, ["One", "Two", "Three"]);
+}

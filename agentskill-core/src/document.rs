@@ -31,9 +31,20 @@ pub fn parse(text: &str) -> Document {
 
     let mut sections = Vec::new();
     let mut current: Option<Section> = None;
+    let mut fence: Option<&str> = None;
 
     for line in text.lines() {
-        let Some((level, heading)) = parse_heading(line) else {
+        // `# Install` in a block of code is a comment.
+        let marker = fence_marker(line);
+        let is_code = fence.is_some() || marker.is_some();
+
+        fence = match (fence, marker) {
+            (Some(open), Some(close)) if close.starts_with(open) && line.trim() == close => None,
+            (None, marker) => marker,
+            (open, _) => open,
+        };
+
+        let Some((level, heading)) = parse_heading(line).filter(|_| !is_code) else {
             if let Some(section) = current.as_mut() {
                 section.body.push_str(line);
                 section.body.push('\n');
@@ -72,6 +83,18 @@ pub fn parse(text: &str) -> Document {
         sections.push(section);
     }
     Document { preamble, sections }
+}
+
+/// The backticks or tildes that open or close a block of code.
+fn fence_marker(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    let character = line
+        .chars()
+        .next()
+        .filter(|first| matches!(first, '`' | '~'))?;
+    let length = line.chars().take_while(|other| *other == character).count();
+
+    (length >= 3 && !(character == '`' && line[length..].contains('`'))).then(|| &line[..length])
 }
 
 fn parse_heading(line: &str) -> Option<(usize, String)> {
