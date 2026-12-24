@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
 
 use agentskill_core::{Result, error::validate_repo, fs::collect_files};
 use serde_json::{Map, Value, json};
@@ -23,6 +24,19 @@ const ESLINT_FILES: &[&str] = &[
     "eslint.config.js",
     "eslint.config.mjs",
     "eslint.config.cjs",
+];
+
+/// Endings of the files that describe a project and can have any name.
+const PROJECT_FILE_ENDINGS: &[&str] = &[
+    ".cmake",
+    ".csproj",
+    ".fsproj",
+    ".gemspec",
+    ".sln",
+    ".vbproj",
+    ".vcxproj",
+    ".xcodeproj",
+    ".xcworkspace",
 ];
 
 const MAX_CONFIG_READ_BYTES: usize = 32_000;
@@ -104,14 +118,31 @@ fn run_with_data(root: &Path, files: &[agentskill_core::fs::RepoFile]) -> Result
         );
     }
 
+    let project_files = &project_files(root);
+
     add_java(root, files, &mut result, &editor_sections);
     add_kotlin(root, files, &mut result, &editor_sections);
-    add_csharp(root, files, &mut result, &editor_sections);
-    add_c_family(root, files, &mut result, "c", &editor_sections);
-    add_c_family(root, files, &mut result, "cpp", &editor_sections);
+    add_csharp(root, files, project_files, &mut result, &editor_sections);
+    add_c_family(
+        root,
+        files,
+        project_files,
+        &mut result,
+        "c",
+        &editor_sections,
+    );
+    add_c_family(
+        root,
+        files,
+        project_files,
+        &mut result,
+        "cpp",
+        &editor_sections,
+    );
     add_dotnet_language(
         root,
         files,
+        project_files,
         &mut result,
         "fsharp",
         &[".fsproj", ".sln"],
@@ -121,16 +152,31 @@ fn run_with_data(root: &Path, files: &[agentskill_core::fs::RepoFile]) -> Result
     add_dotnet_language(
         root,
         files,
+        project_files,
         &mut result,
         "visualbasic",
         &[".vbproj", ".sln"],
         &editor_sections,
     );
 
-    add_ruby(root, files, &mut result, &editor_sections);
+    add_ruby(root, files, project_files, &mut result, &editor_sections);
     add_php(root, files, &mut result, &editor_sections);
-    add_apple(root, files, &mut result, "swift", &editor_sections);
-    add_apple(root, files, &mut result, "objectivec", &editor_sections);
+    add_apple(
+        root,
+        files,
+        project_files,
+        &mut result,
+        "swift",
+        &editor_sections,
+    );
+    add_apple(
+        root,
+        files,
+        project_files,
+        &mut result,
+        "objectivec",
+        &editor_sections,
+    );
     add_extended_languages(root, files, &mut result, &editor_sections);
     add_auxiliary_formats(root, files, &mut result, &editor_sections);
 
@@ -481,30 +527,33 @@ fn add_kotlin(
 fn add_csharp(
     root: &Path,
     files: &[agentskill_core::fs::RepoFile],
+    project_files: &BTreeSet<String>,
     result: &mut Map<String, Value>,
     sections: &Map<String, Value>,
 ) {
     let mut markers = existing_markers(root, &["Directory.Build.props", "Directory.Build.targets"]);
-    markers.extend(root_files_matching(root, &[".sln", ".csproj"]));
+    markers.extend(with_endings(project_files, &[".sln", ".csproj"]));
     add_language_project(files, result, sections, "csharp", markers, "msbuild");
 }
 
 fn add_dotnet_language(
     root: &Path,
     files: &[agentskill_core::fs::RepoFile],
+    project_files: &BTreeSet<String>,
     result: &mut Map<String, Value>,
     language: &str,
     suffixes: &[&str],
     sections: &Map<String, Value>,
 ) {
     let mut markers = existing_markers(root, &["Directory.Build.props", "Directory.Build.targets"]);
-    markers.extend(root_files_matching(root, suffixes));
+    markers.extend(with_endings(project_files, suffixes));
     add_language_project(files, result, sections, language, markers, "msbuild");
 }
 
 fn add_c_family(
     root: &Path,
     files: &[agentskill_core::fs::RepoFile],
+    project_files: &BTreeSet<String>,
     result: &mut Map<String, Value>,
     language: &str,
     sections: &Map<String, Value>,
@@ -513,7 +562,7 @@ fn add_c_family(
         root,
         &["CMakeLists.txt", "Makefile", "makefile", "GNUmakefile"],
     );
-    markers.extend(root_files_matching(root, &[".cmake", ".vcxproj"]));
+    markers.extend(with_endings(project_files, &[".cmake", ".vcxproj"]));
 
     let build_tool = if markers
         .iter()
@@ -530,11 +579,12 @@ fn add_c_family(
 fn add_ruby(
     root: &Path,
     files: &[agentskill_core::fs::RepoFile],
+    project_files: &BTreeSet<String>,
     result: &mut Map<String, Value>,
     sections: &Map<String, Value>,
 ) {
     let mut markers = existing_markers(root, &["Gemfile", "Gemfile.lock"]);
-    markers.extend(root_files_matching(root, &[".gemspec"]));
+    markers.extend(with_endings(project_files, &[".gemspec"]));
     add_language_project(files, result, sections, "ruby", markers, "bundler");
 }
 
@@ -574,6 +624,7 @@ fn add_php(
 fn add_apple(
     root: &Path,
     files: &[agentskill_core::fs::RepoFile],
+    project_files: &BTreeSet<String>,
     result: &mut Map<String, Value>,
     language: &str,
     sections: &Map<String, Value>,
@@ -585,7 +636,7 @@ fn add_apple(
     };
 
     let mut markers = existing_markers(root, static_markers);
-    markers.extend(root_files_matching(root, &[".xcodeproj", ".xcworkspace"]));
+    markers.extend(with_endings(project_files, &[".xcodeproj", ".xcworkspace"]));
 
     let build_tool = if language == "swift" {
         if markers.iter().any(|item| item == "Package.swift") {
@@ -684,32 +735,78 @@ fn source_roots(root: &Path, names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-fn root_files_matching(root: &Path, suffixes: &[&str]) -> Vec<String> {
-    let mut matches = Vec::new();
-    collect_matching_files(root, suffixes, &mut matches);
+/// The names of the project files in the repository, each once and sorted.
+fn project_files(root: &Path) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut linked = HashSet::new();
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
 
-    matches.sort();
-    matches.dedup();
-    matches
+    collect_project_files(&root, &root, &mut linked, &mut names);
+    names
 }
 
-fn collect_matching_files(directory: &Path, suffixes: &[&str], matches: &mut Vec<String>) {
+fn collect_project_files(
+    root: &Path,
+    directory: &Path,
+    linked: &mut HashSet<PathBuf>,
+    names: &mut BTreeSet<String>,
+) {
     let Ok(entries) = directory.read_dir() else {
         return;
     };
 
+    #[cfg(test)]
+    tests::FOLDERS.with(|count| count.set(count.get() + 1));
+
     for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
+        let is_project_file = PROJECT_FILE_ENDINGS
+            .iter()
+            .any(|ending| name.ends_with(ending));
 
-        if path.is_dir() {
+        if kind.is_dir() {
             if !name.starts_with('.') {
-                collect_matching_files(&path, suffixes, matches);
+                collect_project_files(root, &path, linked, names);
             }
-        } else if path.is_file() && suffixes.iter().any(|suffix| name.ends_with(suffix)) {
-            matches.push(name);
+        } else if kind.is_symlink() && path.is_dir() {
+            let Ok(target) = path.canonicalize() else {
+                continue;
+            };
+
+            // Links can lead to the same folder many times, or back to where they are.
+            let is_new = !name.starts_with('.')
+                && !is_walked(root, &target)
+                && linked.insert(target.clone());
+
+            if is_new {
+                collect_project_files(root, &target, linked, names);
+            }
+        } else if is_project_file && path.is_file() {
+            names.insert(name);
         }
     }
+}
+
+/// Whether the walk from the root comes to this folder without a link.
+fn is_walked(root: &Path, folder: &Path) -> bool {
+    folder.strip_prefix(root).is_ok_and(|below| {
+        below
+            .components()
+            .all(|part| !part.as_os_str().to_string_lossy().starts_with('.'))
+    })
+}
+
+fn with_endings(names: &BTreeSet<String>, endings: &[&str]) -> Vec<String> {
+    names
+        .iter()
+        .filter(|name| endings.iter().any(|ending| name.ends_with(ending)))
+        .cloned()
+        .collect()
 }
 
 fn first_existing(root: &Path, names: &[&str]) -> Option<String> {
@@ -916,7 +1013,58 @@ fn editorconfig_for_language(sections: &Map<String, Value>, language: &str) -> M
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
+
+    thread_local! {
+        pub(super) static FOLDERS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn every_folder_is_read_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+
+        for name in ["a/b", "c", ".hidden/d"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+        }
+
+        for name in [
+            "App.sln",
+            "a/b/App.csproj",
+            "c/App.sln",
+            ".hidden/No.sln",
+            ".hidden/d/Lib.csproj",
+        ] {
+            std::fs::write(root.join(name), "").unwrap();
+        }
+
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let (mut folders, mut markers) = (4, vec!["App.csproj", "App.sln"]);
+
+        // Links that lead back, to the same folder twice, and into a hidden one.
+        #[cfg(unix)]
+        {
+            for (target, link) in [
+                (".", "a/back"),
+                ("a", "c/a"),
+                (".hidden/d", "x"),
+                (".hidden/d", "y"),
+            ] {
+                std::os::unix::fs::symlink(root.join(target), root.join(link)).unwrap();
+            }
+
+            folders += 1;
+            markers.push("Lib.csproj");
+        }
+
+        let before = FOLDERS.get();
+        let config = run(root.to_str().unwrap()).unwrap();
+
+        assert_eq!(FOLDERS.get() - before, folders);
+        assert_eq!(config["csharp"]["project_markers"], json!(markers));
+    }
 
     #[test]
     fn yaml_keeps_its_types_anchors_and_the_last_of_repeated_keys() {
