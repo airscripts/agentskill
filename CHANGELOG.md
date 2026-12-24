@@ -19,9 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - YAML configuration files are read by a maintained library written in safe Rust.
 - The Linux binaries run on glibc 2.28 and newer, such as Debian 10 and Ubuntu
   20.04, instead of needing glibc 2.39.
-
-### Changed
-
 - Git evidence (`revision`, `dirty`, and the `git` analyzer) needs Git 2.31 or newer, and a
   repository that keeps its Git folder or its objects elsewhere reports none: a clone made
   with `--separate-git-dir`, `--reference`, or `--shared`, a `.git` that is a link, and a

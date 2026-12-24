@@ -34,6 +34,7 @@ const DISARMED_FILTER: &[(&str, &str)] = &[
 
 // Long enough for the history of a very large repository, short enough to end a command
 // that a planted pipe keeps waiting.
+const MAX_POINTER_BYTES: u64 = 4096;
 const TIME_LIMIT: Duration = Duration::from_secs(60);
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
@@ -178,12 +179,16 @@ fn require_own_repository(root: &Path) -> Result<(), GitFailure> {
 }
 
 fn is_own_repository(root: &Path, git_dir: &Path, common_dir: &Path) -> bool {
-    let marker = root.join(".git");
+    // A subfolder is judged by the enclosing folder that names the Git folder, as Git
+    // finds it. Without one, Git was sent elsewhere by its environment.
+    let Some(root) = root
+        .ancestors()
+        .find(|folder| folder.join(".git").symlink_metadata().is_ok())
+    else {
+        return false;
+    };
 
-    // Nothing here names a Git folder, so Git found the repository of an enclosing folder.
-    if marker.symlink_metadata().is_err() {
-        return true;
-    }
+    let marker = root.join(".git");
 
     if git_dir == marker {
         return common_dir == marker;
@@ -199,11 +204,23 @@ fn names_worktree(git_dir: &Path, common_dir: &Path, marker: &Path) -> bool {
         return false;
     }
 
-    let Ok(pointer) = std::fs::read_to_string(git_dir.join("gitdir")) else {
+    let Some(pointer) = read_pointer(&git_dir.join("gitdir")) else {
         return false;
     };
 
     same_place(&git_dir.join(pointer.trim()), marker)
+}
+
+// Only a small regular file: a pipe in its place would never end, and a device would
+// never stop giving bytes.
+fn read_pointer(path: &Path) -> Option<String> {
+    let metadata = path.symlink_metadata().ok()?;
+
+    if !metadata.is_file() || metadata.len() > MAX_POINTER_BYTES {
+        return None;
+    }
+
+    std::fs::read_to_string(path).ok()
 }
 
 fn names_submodule(root: &Path, git_dir: &Path, common_dir: &Path) -> bool {

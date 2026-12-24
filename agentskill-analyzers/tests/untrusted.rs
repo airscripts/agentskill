@@ -408,3 +408,78 @@ fn a_worktree_with_a_relative_pointer_keeps_its_repository() {
 
     assert!(evidence(&linked)["repository"]["revision"].is_string());
 }
+
+#[test]
+fn a_subfolder_under_a_pointer_to_another_repository_is_not_read() {
+    let other = committed_repository();
+    let other_git = other.path().join(".git");
+
+    let by_file = tempdir().unwrap();
+    let pointer = format!("gitdir: {}\n", other_git.display());
+
+    fs::create_dir(by_file.path().join("sub")).unwrap();
+    fs::write(by_file.path().join(".git"), pointer).unwrap();
+
+    let by_common_folder = tempdir().unwrap();
+    let planted = by_common_folder.path().join(".git");
+
+    fs::create_dir(by_common_folder.path().join("sub")).unwrap();
+    fs::create_dir(&planted).unwrap();
+    fs::write(planted.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(
+        planted.join("commondir"),
+        format!("{}\n", other_git.display()),
+    )
+    .unwrap();
+
+    for directory in [by_file.path(), by_common_folder.path()] {
+        let subfolder = directory.join("sub");
+
+        assert_eq!(history(&subfolder)["error"], "not a git repository");
+        assert!(evidence(&subfolder)["repository"]["revision"].is_null());
+    }
+}
+
+#[test]
+fn a_worktree_pointer_that_is_a_pipe_does_not_hang() {
+    let directory = committed_repository();
+    let worktrees = tempdir().unwrap();
+    let linked = worktrees.path().join("linked");
+
+    git(
+        directory.path(),
+        &["worktree", "add", "--quiet", linked.to_str().unwrap()],
+    );
+
+    let pointer = directory.path().join(".git/worktrees/linked/gitdir");
+    fs::remove_file(&pointer).unwrap();
+
+    let made = Command::new("mkfifo").arg(&pointer).status().unwrap();
+    assert!(made.success());
+
+    assert_eq!(history(&linked)["error"], "not a git repository");
+}
+
+#[test]
+fn a_submodule_keeps_its_repository() {
+    let inner = committed_repository();
+    let outer = committed_repository();
+
+    git(
+        outer.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            inner.path().to_str().unwrap(),
+            "inner",
+        ],
+    );
+
+    let submodule = outer.path().join("inner");
+
+    assert!(evidence(&submodule)["repository"]["revision"].is_string());
+    assert!(history(&submodule)["error"].is_null());
+}
