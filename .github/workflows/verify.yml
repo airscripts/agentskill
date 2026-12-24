@@ -43,7 +43,6 @@ jobs:
         run: shellcheck --shell=bash agentskill-scripts/*.sh
 
       - name: Check Installer
-        if: hashFiles('install.sh') != ''
         run: shellcheck install.sh
 
   cli:
@@ -110,17 +109,14 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
-      # A release can be run again for an older tag, which has no website.
-      - if: hashFiles('agentskill-site/package.json') != ''
-        uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6
         name: Install pnpm
 
         with:
           package_json_file: agentskill-site/package.json
           run_install: false
 
-      - if: hashFiles('agentskill-site/package.json') != ''
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         name: Install Node.js
 
         with:
@@ -128,16 +124,13 @@ jobs:
           cache: pnpm
           cache-dependency-path: agentskill-site/pnpm-lock.yaml
 
-      - if: hashFiles('agentskill-site/package.json') != ''
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
         name: Install Dependencies
 
-      - if: hashFiles('agentskill-site/package.json') != ''
-        run: pnpm format:check
+      - run: pnpm format:check
         name: Check Formatting
 
-      - if: hashFiles('agentskill-site/package.json') != ''
-        run: pnpm lint
+      - run: pnpm lint
         name: Lint And Type Check
 
   captures:
@@ -152,21 +145,16 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
-      # A release can be run again for an older tag, which has no website.
-      - if: hashFiles('agentskill-site/package.json') != ''
-        uses: dtolnay/rust-toolchain@1.89
+      - uses: dtolnay/rust-toolchain@1.89
         name: Install Rust Toolchain
 
-      - if: hashFiles('agentskill-site/package.json') != ''
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
         name: Cache Cargo
 
-      - if: hashFiles('agentskill-site/package.json') != ''
-        run: CARGO_BUILD_JOBS=4 cargo build --locked --bin agentskill
+      - run: CARGO_BUILD_JOBS=4 cargo build --locked --bin agentskill
         name: Build Agentskill
 
-      - if: hashFiles('agentskill-site/package.json') != ''
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         name: Install Node.js
 
         with:
@@ -174,6 +162,5 @@ jobs:
           package-manager-cache: false
 
       # The site shows what the program prints, so both have to agree.
-      - if: hashFiles('agentskill-site/package.json') != ''
-        run: node agentskill-site/scripts/capture.mjs --check
+      - run: node agentskill-site/scripts/capture.mjs --check
         name: Compare The Site With The Program
