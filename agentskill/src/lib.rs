@@ -65,39 +65,56 @@ enum Commands {
 
 #[derive(Args)]
 struct RepoArgs {
+    #[arg(help = "The folder of the repository.")]
     repo: String,
 }
 
 #[derive(Args)]
 struct RepoLangArgs {
+    #[arg(help = "The folder of the repository.")]
     repo: String,
-    #[arg(long)]
+    #[arg(long, help = "Analyze only this language, such as rust.")]
     lang: Option<String>,
 }
 
 #[derive(Args)]
 struct EvidenceArgs {
+    #[arg(help = "The folder of the repository.")]
     repo: String,
-    #[arg(long)]
+    #[arg(long, help = "Analyze only this language, such as rust.")]
     lang: Option<String>,
-    #[arg(long = "scope", value_name = "PATH")]
+    #[arg(
+        long = "scope",
+        value_name = "PATH",
+        help = "Folder below the root to select, such as packages/api. Can be repeated."
+    )]
     scopes: Vec<String>,
-    #[arg(long, value_enum, default_value_t = BudgetArg::Standard)]
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = BudgetArg::Standard,
+        help = "How much analyzer output to print. Only compact shortens it."
+    )]
     budget: BudgetArg,
 }
 
 #[derive(Args)]
 struct ScopesArgs {
+    #[arg(help = "The folder of the repository.")]
     repo: String,
-    #[arg(long = "scope", value_name = "PATH")]
+    #[arg(
+        long = "scope",
+        value_name = "PATH",
+        help = "Folder below the root to select, such as packages/api. Can be repeated."
+    )]
     scopes: Vec<String>,
 }
 
 #[derive(Args)]
 struct AnalyzeArgs {
-    #[arg(required = true)]
+    #[arg(required = true, help = "The folders of one or more repositories.")]
     repos: Vec<String>,
-    #[arg(long)]
+    #[arg(long, help = "Analyze only this language, such as rust.")]
     lang: Option<String>,
 }
 
@@ -137,6 +154,7 @@ impl From<SignatureArg> for SignatureMode {
 
 #[derive(Args)]
 struct ValidationArgs {
+    #[arg(help = "The folder of the repository.")]
     repo: String,
     #[arg(
         long,
@@ -145,7 +163,11 @@ struct ValidationArgs {
         help = "Signature mode used when checking managed document footers."
     )]
     signature: SignatureArg,
-    #[arg(long = "scope", value_name = "PATH")]
+    #[arg(
+        long = "scope",
+        value_name = "PATH",
+        help = "Folder below the root to select, such as packages/api. Can be repeated."
+    )]
     scopes: Vec<String>,
 }
 
