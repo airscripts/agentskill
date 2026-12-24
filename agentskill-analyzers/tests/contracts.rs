@@ -443,9 +443,5 @@ fn the_time_grows_with_the_repository_and_not_faster() {
 
     let (small, large) = (time(500), time(2_000));
 
-    println!(
-        "{small:?} {large:?} {:.1}",
-        large.as_secs_f64() / small.as_secs_f64()
-    );
     assert!(large < small * 9, "{small:?} became {large:?}");
 }
