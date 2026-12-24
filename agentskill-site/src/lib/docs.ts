@@ -157,22 +157,26 @@ export function finishHtml(html: string): string {
   let tables = 0;
   let blocks = 0;
 
-  return html
-    .trim()
-    .replaceAll(/<table>[\s\S]*?<\/table>/g, (table) => {
-      tables += 1;
+  return (
+    html
+      .trim()
+      // The policy of the site allows no inline styles.
+      .replaceAll(/ style="text-align: ([a-z]+)"/g, ' class="align-$1"')
+      .replaceAll(/<table>[\s\S]*?<\/table>/g, (table) => {
+        tables += 1;
 
-      return `<div class="wide-table" ${FOCUSABLE} aria-label="Table ${tables}">${table}</div>`;
-    })
-    .replaceAll(CODE, (_, opening: string, language: string | undefined, rest: string) => {
-      blocks += 1;
+        return `<div class="wide-table" ${FOCUSABLE} aria-label="Table ${tables}">${table}</div>`;
+      })
+      .replaceAll(CODE, (_, opening: string, language: string | undefined, rest: string) => {
+        blocks += 1;
 
-      const name = `${LANGUAGE_NAMES[language ?? ""] ?? "Text"} ${blocks}`;
-      const pre = `<pre ${FOCUSABLE} aria-label="${name}">${opening}${rest}</pre>`;
-      const copy = `<button class="copy" type="button" aria-label="Copy ${name}">Copy</button>`;
+        const name = `${LANGUAGE_NAMES[language ?? ""] ?? "Text"} ${blocks}`;
+        const pre = `<pre ${FOCUSABLE} aria-label="${name}">${opening}${rest}</pre>`;
+        const copy = `<button class="copy" type="button" aria-label="Copy ${name}">Copy</button>`;
 
-      return `<div class="code">${pre}${isCommand(language) ? copy : ""}</div>`;
-    });
+        return `<div class="code">${pre}${isCommand(language) ? copy : ""}</div>`;
+      })
+  );
 }
 
 export const docsPages: DocsPage[] = [

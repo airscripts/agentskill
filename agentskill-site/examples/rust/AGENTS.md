@@ -26,8 +26,7 @@ cargo test
 
 ## Testing
 
-- Put integration tests in `tests/`, in a file named after the module, like
-  `tests/parser_test.rs`.
+- Put integration tests in `tests/`, named after the module.
 
 ## Free Region
 

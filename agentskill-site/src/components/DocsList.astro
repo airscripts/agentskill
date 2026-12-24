@@ -1,0 +1,24 @@
+---
+import { docsGroups, docsPath } from "@/lib/docs";
+
+interface Props {
+  current: string;
+}
+
+const { current } = Astro.props;
+---
+
+{docsGroups.map(({ name, pages }) => (
+  <>
+    <p>{name}</p>
+    <ul>
+      {pages.map(({ slug, title }) => (
+        <li>
+          <a href={docsPath(slug)} aria-current={slug === current ? "page" : undefined}>
+            {title}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </>
+))}

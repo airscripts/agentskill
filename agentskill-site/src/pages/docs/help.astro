@@ -1,0 +1,30 @@
+---
+import DocsLayout from "@/layouts/DocsLayout.astro";
+import { helpPage } from "@/lib/docs";
+import { help } from "@/lib/help";
+
+const commands = Object.entries(help.commands);
+const headings = commands.map(([name]) => ({ slug: name, text: name }));
+---
+
+<DocsLayout page={helpPage} headings={headings}>
+  <p>
+    This is the output of <code>{help.version}</code>. The program you have installed prints its own
+    with <code>agentskill --help</code>.
+  </p>
+
+  <div class="code">
+    <pre role="region" tabindex="0" aria-label="Help of agentskill"><code>{help.main}</code></pre>
+  </div>
+
+  {commands.map(([name, text]) => (
+    <>
+      <h2 id={name}>
+        <code>{name}</code>
+      </h2>
+      <div class="code">
+        <pre role="region" tabindex="0" aria-label={`Help of ${name}`}><code>{text}</code></pre>
+      </div>
+    </>
+  ))}
+</DocsLayout>
