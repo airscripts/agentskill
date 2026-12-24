@@ -203,3 +203,36 @@ fn skill_contract_covers_managed_document_workflows() {
     assert!(system.contains("## Scope"));
     assert!(system.contains("4,000 tokens"));
 }
+
+#[test]
+fn a_release_can_run_again_for_a_tag_without_the_website() {
+    let root = repository_root();
+    let mut jobs = 0;
+
+    for file in ["verify.yml", "test.yml"] {
+        let content = fs::read_to_string(root.join(".github/workflows").join(file)).unwrap();
+        let workflow: Value = serde_saphyr::from_str(&content).unwrap();
+
+        for name in ["site", "captures"] {
+            let Some(steps) = workflow["jobs"][name]["steps"].as_array() else {
+                continue;
+            };
+
+            jobs += 1;
+            assert_eq!(steps[0]["uses"], "actions/checkout@v7");
+
+            for step in &steps[1..] {
+                let condition = step["if"].as_str().unwrap_or_default();
+
+                // The report is only there after a failure, which a skipped job does not have.
+                assert!(
+                    condition == "hashFiles('agentskill-site/package.json') != ''"
+                        || condition == "failure()",
+                    "{file}, {name}: {step}"
+                );
+            }
+        }
+    }
+
+    assert_eq!(jobs, 3);
+}

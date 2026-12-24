@@ -90,14 +90,17 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
-      - uses: pnpm/action-setup@v6
+      # A release can be run again for an older tag, which has no website.
+      - if: hashFiles('agentskill-site/package.json') != ''
+        uses: pnpm/action-setup@v6
         name: Install pnpm
 
         with:
           package_json_file: agentskill-site/package.json
           run_install: false
 
-      - uses: actions/setup-node@v7
+      - if: hashFiles('agentskill-site/package.json') != ''
+        uses: actions/setup-node@v7
         name: Install Node.js
 
         with:
@@ -105,25 +108,31 @@ jobs:
           cache: pnpm
           cache-dependency-path: agentskill-site/pnpm-lock.yaml
 
-      - run: pnpm install --frozen-lockfile
+      - if: hashFiles('agentskill-site/package.json') != ''
+        run: pnpm install --frozen-lockfile
         name: Install Dependencies
 
-      - run: pnpm exec playwright install --with-deps chromium
+      - if: hashFiles('agentskill-site/package.json') != ''
+        run: pnpm exec playwright install --with-deps chromium
         name: Install Playwright Browser
 
-      - run: pnpm test
+      - if: hashFiles('agentskill-site/package.json') != ''
+        run: pnpm test
         name: Run Unit Tests
 
-      - run: pnpm build
+      - if: hashFiles('agentskill-site/package.json') != ''
+        run: pnpm build
         name: Build Static Site
 
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
 
-      - run: pnpm test:integration
+      - if: hashFiles('agentskill-site/package.json') != ''
+        run: pnpm test:integration
         name: Run Integration Tests
 
-      - run: pnpm test:e2e
+      - if: hashFiles('agentskill-site/package.json') != ''
+        run: pnpm test:e2e
         name: Run Browser And Accessibility Tests
 
       - if: failure()
