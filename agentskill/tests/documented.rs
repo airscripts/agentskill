@@ -513,9 +513,8 @@ fn correct_documents_have_no_findings() {
         "`src/foo.test.ts` `src/FooBar.tsx` `src/MyComponent.tsx` `docs/example.md` `src/your-app/`",
         "[a](docs/my-page.md) [b](example.md) [c](src/foo/)",
         "Text:\n\n    [a](gone.md) `src/gone.rs`",
-        // Submodules that are not there, links to folders, and imports.
+        // Submodules that are not there, and imports.
         "`third_party/zlib/zlib.h` `third_party/zlib/gone/` [a](third_party/zlib/zlib.h)",
-        "`linked/one/gone.md` `packages/linked/gone.md` [a](linked/gone.md)",
         "`src/index.js` `./src/index.js` `one/src/view.jsx`",
         // Files from the root, from a package, and by their name.
         "`src/main.rs` `./src/main.rs` `src/main.rs:12` `src/lib.rs` `one/src/` `README.md`",
@@ -551,6 +550,20 @@ fn correct_documents_have_no_findings() {
 
             assert_eq!(findings(&report), Vec::<String>::new(), "{command}: {text}");
         }
+    }
+}
+
+/// Windows makes no links without a special right, so the repository of these tests has none there.
+#[cfg(unix)]
+#[test]
+fn paths_behind_a_linked_folder_have_no_findings() {
+    let folder =
+        full_repository("`linked/one/gone.md` `packages/linked/gone.md` [a](linked/gone.md)");
+
+    for command in ["validate", "drift"] {
+        let (_, report) = run(folder.path(), &[command]);
+
+        assert_eq!(findings(&report), Vec::<String>::new(), "{command}");
     }
 }
 
