@@ -17,8 +17,9 @@ text reads.
 
 The target repository is also untrusted. The file walk skips links; a file read by
 name must be a regular file inside the repository; and Git runs with the programs
-that the repository's own configuration could start (file system monitor, hooks,
-content filters, signature checker, remote transports) switched off.
+that the repository's own configuration could start (file system monitor, content
+filters, signature checker, remote transports) switched off, a time limit, and a
+check that the Git folder belongs to the scanned folder.
 
 ```text
 agentskill-core/

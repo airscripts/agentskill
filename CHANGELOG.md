@@ -32,9 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated `serde_json`, which could overflow the stack on hostile input, and every other
   dependency with a known advisory.
 - Git commands that run inside a scanned repository no longer start the programs that the
-  repository's own Git configuration names (file system monitor, hooks, content filters,
-  signature checker, remote transports), and a folder shaped like a bare repository is not
-  taken for one.
+  repository's own Git configuration names (file system monitor, content filters, signature
+  checker, remote transports). A folder shaped like a bare repository is not taken for one,
+  a pointer to the Git folder of another repository is not followed, and a Git command
+  that does not end is stopped after a minute. `dirty` no longer counts changes inside a
+  submodule, only a moved commit.
 - Files read by name, such as `agentskill.toml`, formatter and linter settings, `Makefile`,
   and the `AGENTS.md` documents, must be regular files inside the repository and are read up
   to a size limit. A link that leads outside is ignored, or reported as invalid for

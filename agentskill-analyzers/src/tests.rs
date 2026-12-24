@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use agentskill_core::{Result, error::validate_repo, fs::RepoFile, language::is_test_path};
+use agentskill_core::fs::{MAX_FILE_BYTES, RepoFile, read_repo_text};
+use agentskill_core::{Result, error::validate_repo, language::is_test_path};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -88,12 +89,16 @@ fn run_with_data(root: &std::path::Path, files: &[RepoFile]) -> Result<Value> {
     Ok(json!(result))
 }
 
+fn named_file(root: &Path, name: &str) -> String {
+    read_repo_text(root, &root.join(name), MAX_FILE_BYTES).unwrap_or_default()
+}
+
 fn detect_framework(language: &str, root: &Path, content: &str) -> &'static str {
     match language {
         "python" if content.contains("unittest") => "unittest",
         "python" => "pytest",
         "typescript" | "javascript" => {
-            let package = agentskill_core::fs::read_text(&root.join("package.json"));
+            let package = named_file(root, "package.json");
 
             if package.contains("vitest") || package.contains("vitest run") {
                 "vitest"
@@ -162,7 +167,7 @@ fn detect_framework(language: &str, root: &Path, content: &str) -> &'static str 
 fn run_command(language: &str, root: &Path, framework: &str, has_tests: bool) -> Option<String> {
     if let Ok(regex) = Regex::new(r"(?m)^(?:test|test-all|tests)\s*:.*\n\t+(.+)") {
         for name in ["Makefile", "makefile", "GNUmakefile"] {
-            let makefile = agentskill_core::fs::read_text(&root.join(name));
+            let makefile = named_file(root, name);
 
             if let Some(command) = regex.captures(&makefile).and_then(|capture| capture.get(1)) {
                 return Some(command.as_str().trim().to_string());
@@ -170,7 +175,7 @@ fn run_command(language: &str, root: &Path, framework: &str, has_tests: bool) ->
         }
     }
 
-    let package = agentskill_core::fs::read_text(&root.join("package.json"));
+    let package = named_file(root, "package.json");
 
     if let Ok(data) = serde_json::from_str::<Value>(&package)
         && let Some(command) = data["scripts"]["test"].as_str()

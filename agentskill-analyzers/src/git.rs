@@ -2,22 +2,24 @@ use agentskill_core::{Result, error::validate_repo};
 use regex::Regex;
 use serde_json::json;
 
-use crate::git_command::git;
+use crate::git_command::{GitFailure, git_output};
 
 pub fn run(repo: &str) -> Result<serde_json::Value> {
     let root = validate_repo(repo)?;
 
-    let output = git(&root).args(["log", "--format=%s"]).output();
+    let output = match git_output(&root, &["log", "--format=%s"]) {
+        Ok(output) => output,
 
-    let Ok(output) = output else {
-        return Ok(json!({"error": "git executable not found", "script": "git"}));
+        Err(GitFailure::NoProgram) => {
+            return Ok(json!({"error": "git executable not found", "script": "git"}));
+        }
+
+        Err(GitFailure::NoRepository) => {
+            return Ok(json!({"error": "not a git repository", "script": "git"}));
+        }
     };
 
-    if !output.status.success() {
-        return Ok(json!({"error": "not a git repository", "script": "git"}));
-    }
-
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = String::from_utf8_lossy(&output);
 
     let regex =
         Regex::new(r"^([a-z][a-z0-9_-]*)(\([^)]+\))?(!)?\s*:\s*(.+)$").expect("valid regex");

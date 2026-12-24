@@ -6,7 +6,7 @@ use agentskill_core::fs::{FileRole, MAX_FILE_BYTES, read_repo_text};
 use serde_json::{Value, json};
 
 use crate::common::RepoSnapshot;
-use crate::git_command::{git, is_dirty};
+use crate::git_command::{git_output, is_dirty};
 
 use agentskill_core::Result;
 
@@ -213,12 +213,9 @@ fn graph_related_files(analysis: &Value, local: &[String], scope: &str) -> Vec<S
 }
 
 fn repository_metadata(root: &Path, configuration: &RepositoryConfig) -> Value {
-    let revision = git(root)
-        .args(["rev-parse", "HEAD"])
-        .output()
+    let revision = git_output(root, &["rev-parse", "HEAD"])
         .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
+        .map(|output| String::from_utf8_lossy(&output).trim().to_string());
 
     let dirty = is_dirty(root);
 

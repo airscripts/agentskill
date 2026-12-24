@@ -70,6 +70,12 @@ fn the_content_filter_of_a_repository_is_not_run() {
         directory.path(),
         &["config", "filter.planted.clean", &filter],
     );
+
+    git(
+        directory.path(),
+        &["config", "filter.planted.required", "true"],
+    );
+
     fs::write(
         directory.path().join(".git/info/attributes"),
         "* filter=planted\n",
@@ -178,4 +184,107 @@ fn the_search_for_project_markers_follows_no_links() {
 
     assert!(output.contains("Inside.csproj"));
     assert!(!output.contains("Outside.csproj"));
+}
+
+#[test]
+fn a_content_filter_with_an_equals_sign_in_its_name_is_not_run() {
+    let directory = committed_repository();
+    let marker = directory.path().join("filter-ran");
+    let filter = format!("touch {}; cat", marker.display());
+
+    git(directory.path(), &["config", "filter.a=b.clean", &filter]);
+
+    fs::write(
+        directory.path().join(".git/info/attributes"),
+        "* filter=a=b\n",
+    )
+    .unwrap();
+
+    fs::write(directory.path().join("main.py"), "print('two')\n").unwrap();
+
+    let output = evidence(directory.path());
+
+    assert_eq!(output["repository"]["dirty"], Value::Bool(true));
+    assert!(!marker.exists());
+}
+
+#[test]
+fn a_pointer_to_the_repository_of_somebody_else_is_not_followed() {
+    let other = committed_repository();
+
+    let by_file = tempdir().unwrap();
+    let pointer = format!("gitdir: {}\n", other.path().join(".git").display());
+    fs::write(by_file.path().join(".git"), pointer).unwrap();
+
+    let by_link = tempdir().unwrap();
+    symlink(other.path().join(".git"), by_link.path().join(".git")).unwrap();
+
+    let by_common_folder = committed_repository();
+    let common = format!("{}\n", other.path().join(".git").display());
+    fs::write(by_common_folder.path().join(".git/commondir"), common).unwrap();
+
+    for directory in [by_file.path(), by_link.path(), by_common_folder.path()] {
+        let history = agentskill_analyzers::run_one("git", directory.to_str().unwrap(), None);
+
+        assert_eq!(history["error"], "not a git repository");
+        assert!(evidence(directory)["repository"]["revision"].is_null());
+    }
+}
+
+#[test]
+fn a_linked_worktree_and_a_subfolder_keep_their_repository() {
+    let directory = committed_repository();
+    let worktrees = tempdir().unwrap();
+    let linked = worktrees.path().join("linked");
+
+    fs::create_dir(directory.path().join("nested")).unwrap();
+
+    git(
+        directory.path(),
+        &["worktree", "add", "--quiet", linked.to_str().unwrap()],
+    );
+
+    let revision = evidence(directory.path())["repository"]["revision"].clone();
+
+    assert!(revision.is_string());
+    assert_eq!(evidence(&linked)["repository"]["revision"], revision);
+
+    assert_eq!(
+        evidence(&directory.path().join("nested"))["repository"]["revision"],
+        revision
+    );
+}
+
+#[test]
+fn a_makefile_that_is_a_pipe_or_a_link_outside_is_not_read() {
+    let outside = tempdir().unwrap();
+    let linked = tempdir().unwrap();
+    let piped = tempdir().unwrap();
+
+    fs::write(
+        outside.path().join("Makefile"),
+        "test:\n\toutside-command\n",
+    )
+    .unwrap();
+
+    symlink(
+        outside.path().join("Makefile"),
+        linked.path().join("Makefile"),
+    )
+    .unwrap();
+
+    let status = Command::new("mkfifo")
+        .arg(piped.path().join("Makefile"))
+        .status()
+        .unwrap();
+
+    assert!(status.success());
+
+    for directory in [linked.path(), piped.path()] {
+        fs::write(directory.join("test_main.py"), "def test_one(): pass\n").unwrap();
+
+        let output = agentskill_analyzers::run_one("tests", directory.to_str().unwrap(), None);
+
+        assert!(!output.to_string().contains("outside-command"));
+    }
 }

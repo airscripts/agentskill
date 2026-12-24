@@ -6,7 +6,7 @@ use crate::language::{
     LanguageRole, LanguageSpec, is_test_path, language_for_content, language_role,
 };
 
-pub const SKIP_DIRS: &[&str] = &[
+const SKIP_DIRS: &[&str] = &[
     ".git",
     ".hg",
     ".svn",
@@ -70,6 +70,8 @@ impl FileRole {
     }
 }
 
+/// Reads a file that `collect_files` listed, which is never a link. A path built from a
+/// name goes through `read_repo_text` instead.
 pub fn read_text(path: &Path) -> String {
     fs::File::open(path)
         .and_then(|file| {

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use agentskill_core::fs::{SKIP_DIRS, collect_files, read_repo_text};
+use agentskill_core::fs::{collect_files, read_repo_text};
 use agentskill_core::{Result, error::validate_repo};
 use serde_json::{Map, Value, json};
 
@@ -719,7 +719,7 @@ fn collect_matching_files(
         };
 
         if kind.is_dir() {
-            if !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str()) {
+            if !name.starts_with('.') {
                 collect_matching_files(&entry.path(), suffixes, depth + 1, matches);
             }
         } else if kind.is_file() && suffixes.iter().any(|suffix| name.ends_with(suffix)) {
