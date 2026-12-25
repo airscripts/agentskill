@@ -527,18 +527,19 @@ fn ignored_paths_come_only_from_the_patterns_of_the_repository() {
     let by_setting = committed_repository();
     fs::write(by_setting.path().join(".gitignore"), "own.txt\n").unwrap();
 
+    let ignored = |directory: &Path| {
+        agentskill_analyzers::ignored_paths(directory, &["outside.txt", "own.txt"])
+            .map(|paths| paths.into_iter().collect::<Vec<_>>())
+    };
+
+    assert_eq!(ignored(by_setting.path()).unwrap(), ["own.txt"]);
+
     git(
         by_setting.path(),
         &["config", "core.excludesFile", patterns.to_str().unwrap()],
     );
 
-    let ignored =
-        agentskill_analyzers::ignored_paths(by_setting.path(), &["outside.txt", "own.txt"]);
-
-    assert_eq!(
-        ignored.unwrap().into_iter().collect::<Vec<_>>(),
-        ["own.txt"]
-    );
+    assert!(ignored(by_setting.path()).is_err());
 
     let by_link = committed_repository();
     let exclude = by_link.path().join(".git/info/exclude");
@@ -546,5 +547,291 @@ fn ignored_paths_come_only_from_the_patterns_of_the_repository() {
     let _ = fs::remove_file(&exclude);
     symlink(&patterns, &exclude).unwrap();
 
-    assert!(agentskill_analyzers::ignored_paths(by_link.path(), &["outside.txt"]).is_err());
+    assert!(ignored(by_link.path()).is_err());
+}
+
+/// The analyzers say the same about a folder with something outside and without it.
+fn assert_silent_about_outside(name: &str, directory: &Path, outside: &Path, content: &str) {
+    let folder = directory.to_str().unwrap();
+
+    let answers = || {
+        [
+            agentskill_analyzers::run_evidence(folder, None).unwrap(),
+            agentskill_analyzers::run_all(folder, None),
+            agentskill_analyzers::run_scopes(folder, None).unwrap(),
+        ]
+    };
+
+    let without = answers();
+
+    fs::write(outside, content).unwrap();
+    assert_eq!(answers(), without, "{name}: a file");
+
+    fs::remove_file(outside).unwrap();
+    fs::create_dir_all(outside.join("outside-one")).unwrap();
+    fs::create_dir_all(outside.join("outside-two")).unwrap();
+    assert_eq!(answers(), without, "{name}: a folder");
+
+    fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
+fn links_with_a_known_name_tell_nothing_about_outside() {
+    let around = tempdir().unwrap();
+    let outside = around.path().join("outside");
+
+    let names = [
+        "agentskill.toml",
+        "AGENTS.md",
+        "AGENTS.reference.md",
+        "ruff.toml",
+        "black.toml",
+        "mypy.ini",
+        ".flake8",
+        "pyrightconfig.json",
+        "tsconfig.json",
+        "package.json",
+        ".prettierrc",
+        "go.mod",
+        "Cargo.toml",
+        "rustfmt.toml",
+        "Gemfile",
+        "CMakeLists.txt",
+        "Makefile",
+        "Podfile",
+        "src",
+        "packages",
+        "services",
+        "apps",
+        ".editorconfig",
+    ];
+
+    for name in names {
+        let directory = tempdir().unwrap();
+
+        for file in ["main.py", "main.rb", "main.c", "main.m", "index.ts"] {
+            fs::write(directory.path().join(file), "// text\n").unwrap();
+        }
+
+        symlink(&outside, directory.path().join(name)).unwrap();
+        assert_silent_about_outside(name, directory.path(), &outside, "signature = false\n");
+    }
+}
+
+#[test]
+fn a_linked_service_tells_nothing_about_outside() {
+    let around = tempdir().unwrap();
+    let outside = around.path().join("outside");
+    let directory = tempdir().unwrap();
+
+    fs::create_dir_all(directory.path().join("packages/one")).unwrap();
+    fs::create_dir_all(directory.path().join("packages/two")).unwrap();
+    symlink("one", directory.path().join("packages/alias")).unwrap();
+    symlink(&outside, directory.path().join("packages/linked")).unwrap();
+
+    assert_silent_about_outside("a service", directory.path(), &outside, "text\n");
+
+    let graph = agentskill_analyzers::run_one("graph", directory.path().to_str().unwrap(), None);
+
+    assert_eq!(
+        graph["monorepo_boundaries"]["services"],
+        serde_json::json!(["alias", "one", "two"])
+    );
+}
+
+fn assert_no_git(name: &str, directory: &Path) {
+    let metadata = &evidence(directory)["repository"];
+
+    assert!(metadata["revision"].is_null(), "{name}");
+    assert_eq!(metadata["dirty"], Value::Bool(false), "{name}");
+    assert_eq!(
+        history(directory)["error"],
+        "not a git repository",
+        "{name}"
+    );
+
+    assert_eq!(
+        agentskill_analyzers::ignored_paths(directory, &["a.txt"]),
+        Err(agentskill_analyzers::GitFailure::Refused),
+        "{name}"
+    );
+}
+
+#[test]
+fn the_files_of_another_folder_are_not_taken_for_the_working_tree() {
+    let other = committed_repository();
+    fs::write(other.path().join(".gitignore"), "a.txt\n").unwrap();
+
+    let by_setting = committed_repository();
+    fs::create_dir(by_setting.path().join("nested")).unwrap();
+
+    git(
+        by_setting.path(),
+        &["config", "core.worktree", other.path().to_str().unwrap()],
+    );
+
+    let by_worktree_setting = committed_repository();
+    let place = other.path().to_str().unwrap();
+
+    git(
+        by_worktree_setting.path(),
+        &["config", "extensions.worktreeConfig", "true"],
+    );
+
+    git(
+        by_worktree_setting.path(),
+        &["config", "--worktree", "core.worktree", place],
+    );
+
+    assert_no_git("core.worktree", by_setting.path());
+    assert_no_git("a subfolder", &by_setting.path().join("nested"));
+    assert_no_git("config.worktree", by_worktree_setting.path());
+}
+
+#[test]
+fn settings_are_included_only_from_the_repository() {
+    let around = tempdir().unwrap();
+    let outside = around.path().join("settings");
+
+    fs::write(&outside, "[core]\n\tbare = false\n").unwrap();
+
+    for (name, setting, value) in [
+        ("include", "include.path", outside.to_str().unwrap()),
+        ("home", "include.path", "~/agentskill-made-up"),
+        ("condition", "includeIf.gitdir:/.path", "../../settings"),
+        ("references", "extensions.refStorage", "reftable:///made-up"),
+    ] {
+        let directory = committed_repository();
+
+        git(directory.path(), &["config", setting, value]);
+        assert_no_git(name, directory.path());
+    }
+
+    let shared = committed_repository();
+    fs::write(shared.path().join("shared.cfg"), "[user]\n\tname = One\n").unwrap();
+    git(shared.path(), &["config", "include.path", "../shared.cfg"]);
+
+    assert!(evidence(shared.path())["repository"]["revision"].is_string());
+
+    let link = shared.path().join("more.cfg");
+    symlink(&outside, &link).unwrap();
+    git(shared.path(), &["config", "include.path", "../more.cfg"]);
+
+    assert_no_git("a linked file", shared.path());
+
+    fs::remove_file(&link).unwrap();
+    fs::write(&link, "[include]\n\tpath = /made-up\n").unwrap();
+
+    assert_no_git("a file that includes another", shared.path());
+}
+
+#[test]
+fn a_git_folder_with_links_or_pipes_is_not_read() {
+    let other = committed_repository();
+    let other_git = other.path().join(".git");
+
+    for name in ["HEAD", "config", "index", "refs", "info"] {
+        let directory = committed_repository();
+        let path = directory.path().join(".git").join(name);
+
+        fs::rename(&path, directory.path().join("moved")).unwrap();
+        symlink(other_git.join(name), &path).unwrap();
+        assert_no_git(name, directory.path());
+    }
+
+    let by_branch = committed_repository();
+    let branch = by_branch.path().join(".git/refs/heads/linked");
+    symlink(other_git.join("HEAD"), branch).unwrap();
+    assert_no_git("a branch", by_branch.path());
+
+    let by_pipe = committed_repository();
+    let head = by_pipe.path().join(".git/HEAD");
+    fs::remove_file(&head).unwrap();
+
+    let made = Command::new("mkfifo").arg(&head).status().unwrap();
+    assert!(made.success());
+
+    let start = std::time::Instant::now();
+    assert_no_git("a pipe", by_pipe.path());
+    assert!(start.elapsed().as_secs() < 20);
+
+    let with_hooks = committed_repository();
+    let hooks = with_hooks.path().join(".git/hooks");
+    let _ = fs::remove_dir_all(&hooks);
+    symlink("../main.py", &hooks).unwrap();
+
+    assert!(evidence(with_hooks.path())["repository"]["revision"].is_string());
+}
+
+#[test]
+fn a_submodule_that_points_elsewhere_does_not_show_in_dirty() {
+    let inner = committed_repository();
+    let outer = committed_repository();
+    let inner_place = inner.path().to_str().unwrap();
+
+    git(
+        outer.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            inner_place,
+            "inner",
+        ],
+    );
+    git(outer.path(), &["commit", "--quiet", "-m", "feat: add"]);
+
+    let dirty = || evidence(outer.path())["repository"]["dirty"] == Value::Bool(true);
+    let submodule = outer.path().join("inner");
+
+    assert!(!dirty());
+
+    git(
+        &submodule,
+        &["commit", "--quiet", "--allow-empty", "-m", "feat: move"],
+    );
+    assert!(dirty());
+
+    let pointer = format!("gitdir: {}\n", inner.path().join(".git").display());
+    fs::write(submodule.join(".git"), pointer).unwrap();
+    assert!(!dirty());
+
+    git(
+        inner.path(),
+        &["commit", "--quiet", "--allow-empty", "-m", "feat: other"],
+    );
+    assert!(!dirty());
+}
+
+#[test]
+fn patterns_from_outside_do_not_show_in_dirty() {
+    let outside = tempdir().unwrap();
+    let patterns = outside.path().join("patterns");
+    let directory = committed_repository();
+
+    fs::write(directory.path().join("new.txt"), "text\n").unwrap();
+    fs::write(&patterns, "new.txt\n").unwrap();
+
+    let place = patterns.to_str().unwrap();
+    git(directory.path(), &["config", "core.excludesFile", place]);
+
+    assert_eq!(
+        evidence(directory.path())["repository"]["dirty"],
+        Value::Bool(true)
+    );
+}
+
+#[test]
+fn a_huge_file_does_not_hold_the_scan_up() {
+    let directory = tempdir().unwrap();
+    let file = fs::File::create(directory.path().join("main.py")).unwrap();
+
+    file.set_len(40_000_000_000).unwrap();
+
+    let start = std::time::Instant::now();
+    evidence(directory.path());
+
+    assert!(start.elapsed().as_secs() < 10);
 }

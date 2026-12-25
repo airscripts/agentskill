@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository that keeps its Git folder or its objects elsewhere reports none: a clone made
   with `--separate-git-dir`, `--reference`, or `--shared`, a `.git` that is a link, and a
   bare repository. Linked worktrees and submodules still work.
+- `validate` and `drift` report no missing paths in a repository where Git cannot tell which
+  files it ignores, and say so in one note.
 - `dirty` no longer counts changes inside a submodule, only a moved commit. With a content
   filter that the repository itself defines, such as git-crypt, a file can count as changed
   until the next `git status` of the user.
@@ -69,8 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the `AGENTS.md` documents, must be regular files inside the repository and are read up
   to a size limit. A link that leads outside is ignored, or reported as invalid for
   `agentskill.toml`.
-- `validate` and `drift` follow a path that a document names only up to where it leaves the
-  repository, and never tell whether something outside exists.
+- Reports no longer tell anything about files outside the scanned repository, not even whether
+  they exist, and a repository made to slow the program down cannot hold it up.
 - The search for project marker files follows no links and stops at 32 levels.
 - Workflow actions are pinned to commits, and the tools that CI installs are pinned and
   checked.

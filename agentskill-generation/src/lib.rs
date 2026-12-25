@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -345,6 +347,10 @@ impl Checks {
 
                 add("missing_path", "error", &message, Some(&path));
             }
+        }
+
+        if let Some(reason) = self.repository.take_unchecked_reason() {
+            add("unchecked_paths", "info", reason, None);
         }
 
         let facts = self.referenced_facts(&parts);

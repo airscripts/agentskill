@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use agentskill_core::Result;
-use agentskill_core::fs::{MAX_FILE_BYTES, read_repo_text};
+use agentskill_core::fs::{MAX_FILE_BYTES, entries, has_folder, read_repo_text};
 use regex::Regex;
 use serde_json::{Value, json};
 
@@ -547,13 +547,8 @@ fn most_depended_on(edges: &[Value]) -> Vec<Value> {
 
 fn detect_monorepo_boundaries(root: &Path) -> Value {
     for boundary_dir in MONOREPO_BOUNDARY_DIRS {
-        let Ok(entries) = root.join(boundary_dir).read_dir() else {
-            continue;
-        };
-
-        let mut services = entries
-            .flatten()
-            .filter(|entry| entry.path().is_dir())
+        let mut services = entries(root, &root.join(boundary_dir))
+            .filter(|entry| has_folder(root, &entry.path()))
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .filter(|name| !name.starts_with('.'))
             .collect::<Vec<_>>();

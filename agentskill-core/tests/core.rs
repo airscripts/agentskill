@@ -372,3 +372,61 @@ fn a_path_is_followed_only_up_to_where_it_leaves_the_repository() {
         assert_eq!(locate(&root, &root.join(path)), place, "{path}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_by_another_name_of_the_repository_leads_inside() {
+    use agentskill_core::fs::{Place, locate};
+    use std::os::unix::fs::symlink;
+
+    let around = tempdir().unwrap();
+    let around = around.path().canonicalize().unwrap();
+    let root = around.join("root");
+    let alias = around.join("alias");
+
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(around.join("other")).unwrap();
+    fs::write(root.join("inside.txt"), "inside").unwrap();
+    symlink(&root, &alias).unwrap();
+
+    symlink(alias.join("inside.txt"), root.join("by-alias")).unwrap();
+    symlink(alias.join("../other"), root.join("above-alias")).unwrap();
+    symlink(
+        around.join("other/../alias/inside.txt"),
+        root.join("through-other"),
+    )
+    .unwrap();
+
+    let inside = Place::Inside(root.join("inside.txt"));
+
+    assert_eq!(locate(&root, &root.join("by-alias")), inside);
+    assert_eq!(locate(&root, &root.join("above-alias")), Place::Outside);
+    assert_eq!(locate(&root, &root.join("through-other")), Place::Outside);
+    assert_eq!(
+        read_repo_text(&root, &root.join("by-alias"), 100).unwrap(),
+        "inside"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn links_that_multiply_are_not_followed_forever() {
+    use agentskill_core::fs::{Place, locate_with_steps};
+    use std::os::unix::fs::symlink;
+
+    let directory = tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+
+    for number in 0..30 {
+        let target = format!("{}/", number + 1).repeat(200);
+
+        symlink(target, root.join(number.to_string())).unwrap();
+    }
+
+    fs::create_dir(root.join("30")).unwrap();
+
+    let (place, steps) = locate_with_steps(&root, &root.join("0"));
+
+    assert_eq!(place, Place::Missing);
+    assert!(steps < 5_000);
+}

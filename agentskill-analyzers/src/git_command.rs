@@ -7,22 +7,72 @@
 //! command of the analyzers goes through this module, which closes each of these.
 
 use std::collections::{BTreeSet, HashSet};
+use std::fs::DirEntry;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use agentskill_core::fs::{Place, find, locate};
 
 const SAFE_SETTINGS: &[&str] = &[
     "core.fsmonitor=false",
     "log.showSignature=false",
     "protocol.allow=never",
+    "core.hooksPath=/dev/null",
     // A folder that only looks like the inside of `.git` must not be taken for a repository.
     "safe.bareRepository=explicit",
 ];
 
 const FILTER_SETTINGS: &str = r"^filter\.";
+
+// Files outside the repository whose content would show in what Git answers.
+const OUTSIDE_FILE_SETTINGS: &str = r"^core\.(attributesfile|excludesfile)$";
 const EXCLUDES_SETTING: &str = r"^core\.excludesfile$";
+
+// Settings of the repository that name another place for its data.
+const PLACE_SETTINGS: &str = r"^(include(if\..*)?\.path|extensions\.refstorage)$";
+
+// Where a caller such as a hook tells Git which repository to use, instead of the scanned one.
+const PLACE_VARIABLES: &[&str] = &[
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
+
+// What Git reads in its folder for the commands here. Links are common among the rest, such
+// as the hooks.
+const GIT_FILES: &[&str] = &[
+    "HEAD",
+    "commondir",
+    "config",
+    "config.worktree",
+    "gitdir",
+    "index",
+    "info",
+    "modules",
+    "objects",
+    "packed-refs",
+    "refs",
+    "reftable",
+    "shallow",
+    "worktrees",
+];
+
+const GIT_FOLDERS: &[&str] = &["info", "objects", "refs", "reftable"];
+
+// Each one takes a few commands to check.
+const MAX_SUBMODULES: usize = 100;
 
 // Emptying the programs of a filter is not enough: a filter marked as required makes Git
 // fail when its program is missing, and a failed check would read as a clean tree.
@@ -43,6 +93,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(5);
 pub enum GitFailure {
     NoProgram,
     NoRepository,
+
+    /// There is a repository, but it is not safe to ask Git about it, or Git failed.
+    Refused,
 }
 
 /// The output of a Git command in the repository that `root` belongs to.
@@ -65,9 +118,9 @@ pub fn git_output(root: &Path, arguments: &[&str]) -> Result<Vec<u8>, GitFailure
 /// A submodule counts when its commit moved, which Git reads from the submodule's `HEAD`.
 /// Changes inside it would need Git to run there, under the submodule's own configuration.
 pub fn is_dirty(root: &Path) -> bool {
-    if require_own_repository(root).is_err() {
+    let Ok(top) = require_own_repository(root) else {
         return false;
-    }
+    };
 
     let Some(filters) = repository_filters(root) else {
         return false;
@@ -75,25 +128,66 @@ pub fn is_dirty(root: &Path) -> bool {
 
     let mut command = git(root);
     disarm_filters(&mut command, &filters);
-    command.args(["status", "--porcelain", "--ignore-submodules=dirty"]);
+
+    match is_set_by_repository(root, OUTSIDE_FILE_SETTINGS) {
+        Ok(false) => {}
+
+        Ok(true) => {
+            command.args(["-c", "core.attributesFile=", "-c", "core.excludesFile="]);
+        }
+
+        Err(_) => return false,
+    }
+
+    let submodules = if has_own_submodules(&top) {
+        "--ignore-submodules=dirty"
+    } else {
+        "--ignore-submodules=all"
+    };
+
+    command.args(["status", "--porcelain", submodules]);
 
     run(command).is_ok_and(|output| !output.is_empty())
+}
+
+/// Whether each submodule keeps its Git data in this repository. The `HEAD` of one that points
+/// at another repository would tell which commit is checked out there.
+fn has_own_submodules(top: &Path) -> bool {
+    let mut command = git(top);
+    command.args(["ls-files", "--stage", "-z"]);
+
+    let Ok(listing) = run(command) else {
+        return false;
+    };
+
+    let listing = String::from_utf8_lossy(&listing);
+
+    let submodules = listing
+        .split('\0')
+        .filter(|entry| entry.starts_with("160000 "))
+        .filter_map(|entry| entry.split_once('\t'))
+        .map(|(_, path)| top.join(path))
+        .filter(|path| path.join(".git").symlink_metadata().is_ok())
+        .collect::<Vec<_>>();
+
+    submodules.len() <= MAX_SUBMODULES
+        && submodules
+            .iter()
+            .all(|path| find(top, path).is_some_and(|path| require_own_repository(&path).is_ok()))
 }
 
 /// Those of the paths that Git ignores in the repository.
 ///
 /// The repository's own settings can name any file as a list of patterns, whose content would
-/// then show in the answers. That setting is dropped, and one of the user stays.
+/// then show in the answers. Git is not asked then.
 pub fn ignored_paths(root: &Path, paths: &[&str]) -> Result<HashSet<String>, GitFailure> {
     require_own_repository(root)?;
-    require_own_exclusions(root)?;
-
-    let mut command = git(root);
 
     if is_set_by_repository(root, EXCLUDES_SETTING)? {
-        command.args(["-c", "core.excludesFile="]);
+        return Err(GitFailure::Refused);
     }
 
+    let mut command = git(root);
     command.args(["check-ignore", "--stdin", "-z"]);
 
     let question = paths
@@ -101,8 +195,12 @@ pub fn ignored_paths(root: &Path, paths: &[&str]) -> Result<HashSet<String>, Git
         .map(|path| format!("{path}\0"))
         .collect::<String>();
 
-    // Git also ends with a failure when none of them is ignored.
-    let (_, answer) = run_with_input(command, Some(question.into_bytes()))?;
+    let (code, answer) = run_with_input(command, Some(question.into_bytes()))?;
+
+    // 1 is the answer that none is ignored.
+    if !matches!(code, Some(0 | 1)) {
+        return Err(GitFailure::Refused);
+    }
 
     Ok(String::from_utf8_lossy(&answer)
         .split('\0')
@@ -111,24 +209,8 @@ pub fn ignored_paths(root: &Path, paths: &[&str]) -> Result<HashSet<String>, Git
         .collect())
 }
 
-/// Refuses a list of patterns in the Git folder that is a link, for the same reason.
-fn require_own_exclusions(root: &Path) -> Result<(), GitFailure> {
-    let mut command = git(root);
-
-    command.args(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-
-    let output = run(command)?;
-    let folder = Path::new(String::from_utf8_lossy(&output).trim_end()).join("info");
-
-    if folder.is_symlink() || folder.join("exclude").is_symlink() {
-        return Err(GitFailure::NoRepository);
-    }
-
-    Ok(())
-}
-
 fn is_set_by_repository(root: &Path, setting: &str) -> Result<bool, GitFailure> {
-    let listing = settings(root, setting).ok_or(GitFailure::NoRepository)?;
+    let listing = settings(root, setting).ok_or(GitFailure::Refused)?;
 
     Ok(names_set_by_repository(&listing).next().is_some())
 }
@@ -142,6 +224,10 @@ fn git(root: &Path) -> Command {
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_TERMINAL_PROMPT", "0");
 
+    for variable in PLACE_VARIABLES {
+        command.env_remove(variable);
+    }
+
     for setting in SAFE_SETTINGS {
         command.args(["-c", setting]);
     }
@@ -152,19 +238,20 @@ fn git(root: &Path) -> Command {
 fn run(command: Command) -> Result<Vec<u8>, GitFailure> {
     match run_with_status(command)? {
         (true, output) => Ok(output),
-        (false, _) => Err(GitFailure::NoRepository),
+        (false, _) => Err(GitFailure::Refused),
     }
 }
 
 /// Whether the command succeeded, and what it printed either way.
 fn run_with_status(command: Command) -> Result<(bool, Vec<u8>), GitFailure> {
-    run_with_input(command, None)
+    run_with_input(command, None).map(|(code, output)| (code == Some(0), output))
 }
 
+/// The exit code of the command, and what it printed.
 fn run_with_input(
     mut command: Command,
     input: Option<Vec<u8>>,
-) -> Result<(bool, Vec<u8>), GitFailure> {
+) -> Result<(Option<i32>, Vec<u8>), GitFailure> {
     let stdin = if input.is_some() {
         Stdio::piped()
     } else {
@@ -197,16 +284,16 @@ fn run_with_input(
 
     let deadline = Instant::now() + TIME_LIMIT;
 
-    let succeeded = loop {
+    let code = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status.success(),
+            Ok(Some(status)) => break status.code(),
             Ok(None) if Instant::now() < deadline => thread::sleep(POLL_INTERVAL),
 
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
 
-                return Err(GitFailure::NoRepository);
+                return Err(GitFailure::Refused);
             }
         }
     };
@@ -215,68 +302,205 @@ fn run_with_input(
         .and_then(|reader| reader.join().ok())
         .unwrap_or_default();
 
-    Ok((succeeded, output))
+    Ok((code, output))
 }
 
-/// Refuses a repository that the scanned folder only points at.
+/// The top folder of the repository that the scanned folder belongs to.
 ///
-/// A `.git` file, a link, a `commondir` file, or a borrowed object store can name the Git
-/// folder of any other repository on the machine, whose history would then be reported as
-/// this one's.
-fn require_own_repository(root: &Path) -> Result<(), GitFailure> {
-    let mut command = git(root);
+/// Refuses one whose data is elsewhere. A `.git` file, a link, a `commondir` file, a borrowed
+/// object store, or a setting can name the data or the files of any other repository on the
+/// machine, which would then be reported as this one's. All of that is looked at before Git
+/// runs in the folder, because Git follows it at once.
+fn require_own_repository(root: &Path) -> Result<PathBuf, GitFailure> {
+    let root = root.canonicalize().map_err(|_| GitFailure::NoRepository)?;
 
-    command.args([
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-dir",
-        "--git-common-dir",
-    ]);
+    // A subfolder is judged by the enclosing folder that names the Git folder, as Git finds it.
+    let top = root
+        .ancestors()
+        .find(|folder| folder.join(".git").symlink_metadata().is_ok())
+        .ok_or(GitFailure::NoRepository)?;
+
+    let marker = top.join(".git");
+    let (git_dir, common_dir) = git_folders(&marker).ok_or(GitFailure::Refused)?;
+
+    let is_own = has_own_files(&git_dir)
+        && has_own_files(&common_dir)
+        && !has_entry(&common_dir.join("objects/info/alternates"))
+        && has_own_settings(top, &git_dir, &common_dir)
+        && is_own_repository(top, &git_dir, &common_dir);
+
+    if !is_own {
+        return Err(GitFailure::Refused);
+    }
+
+    // The repository can name other files as its own, and it names this folder in return when it
+    // is a linked worktree or a submodule.
+    let mut command = git(&root);
+    command.args(["rev-parse", "--path-format=absolute", "--show-toplevel"]);
 
     let output = run(command)?;
-    let listing = String::from_utf8_lossy(&output);
-    let mut folders = listing.lines().map(|line| Path::new(line).canonicalize());
+    let named = String::from_utf8_lossy(&output);
 
-    let (Some(Ok(git_dir)), Some(Ok(common_dir))) = (folders.next(), folders.next()) else {
-        return Err(GitFailure::NoRepository);
-    };
-
-    let Ok(root) = root.canonicalize() else {
-        return Err(GitFailure::NoRepository);
-    };
-
-    if is_own_repository(&root, &git_dir, &common_dir) && has_own_objects(&common_dir) {
-        Ok(())
+    if same_place(Path::new(named.trim_end_matches(['\n', '\r'])), top) {
+        Ok(top.to_path_buf())
     } else {
-        Err(GitFailure::NoRepository)
+        Err(GitFailure::Refused)
     }
 }
 
-fn is_own_repository(root: &Path, git_dir: &Path, common_dir: &Path) -> bool {
-    // A subfolder is judged by the enclosing folder that names the Git folder, as Git
-    // finds it. Without one, Git was sent elsewhere by its environment.
-    let Some(root) = root
-        .ancestors()
-        .find(|folder| folder.join(".git").symlink_metadata().is_ok())
-    else {
-        return false;
-    };
+fn has_entry(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
 
-    let marker = root.join(".git");
+/// The Git folder that a `.git` names, and the one that it shares with other worktrees.
+fn git_folders(marker: &Path) -> Option<(PathBuf, PathBuf)> {
+    let kind = marker.symlink_metadata().ok()?;
 
     // Git follows a link here to wherever it leads, a pointer file of another repository's
     // worktree included, and that worktree would then seem to name this folder back.
-    if marker.is_symlink() {
-        return false;
+    if kind.is_symlink() {
+        return None;
     }
 
-    if git_dir == marker {
-        return common_dir == marker;
+    if kind.is_dir() {
+        return Some((marker.to_path_buf(), marker.to_path_buf()));
     }
+
+    let pointer = read_pointer(marker)?;
+    let named = pointer.strip_prefix("gitdir:")?.trim();
+    let git_dir = marker.parent()?.join(named).canonicalize().ok()?;
+
+    let shared = git_dir.join("commondir");
+
+    let common_dir = if has_entry(&shared) {
+        git_dir
+            .join(read_pointer(&shared)?.trim())
+            .canonicalize()
+            .ok()?
+    } else {
+        git_dir.clone()
+    };
+
+    Some((git_dir, common_dir))
+}
+
+/// Whether what Git reads in its folder is there itself: no link, and no pipe or device that
+/// never ends.
+fn has_own_files(git_dir: &Path) -> bool {
+    let Ok(entries) = git_dir.read_dir() else {
+        return false;
+    };
+
+    entries.flatten().all(|entry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+
+        // Some systems find `HEAD` by the name `head` too.
+        let is_named = |names: &[&str]| names.iter().any(|item| item.eq_ignore_ascii_case(&name));
+
+        if is_named(GIT_FOLDERS) {
+            is_plain(&entry, true)
+        } else {
+            !(is_named(GIT_FILES) || name.starts_with("sharedindex.")) || is_plain(&entry, false)
+        }
+    })
+}
+
+fn is_plain(entry: &DirEntry, with_content: bool) -> bool {
+    let Ok(kind) = entry.file_type() else {
+        return false;
+    };
+
+    if !kind.is_dir() || !with_content {
+        return kind.is_dir() || kind.is_file();
+    }
+
+    entry
+        .path()
+        .read_dir()
+        .is_ok_and(|entries| entries.flatten().all(|entry| is_plain(&entry, true)))
+}
+
+/// Whether the settings of a repository are in its own files. It may include a file that belongs
+/// to it and includes no other.
+fn has_own_settings(top: &Path, git_dir: &Path, common_dir: &Path) -> bool {
+    let Some(home) = common_dir.parent() else {
+        return false;
+    };
+
+    let files = [common_dir.join("config"), git_dir.join("config.worktree")];
+
+    files.iter().all(|file| {
+        let Some(settings) = place_settings(top, file) else {
+            return false;
+        };
+
+        settings.iter().all(|(name, value)| {
+            if name == "extensions.refstorage" {
+                return matches!(value.as_str(), "files" | "reftable");
+            }
+
+            // Git reads `~` and `%(prefix)` as folders elsewhere.
+            if value.starts_with(['~', '%']) {
+                return false;
+            }
+
+            match locate(home, &file.with_file_name(value)) {
+                Place::Missing => true,
+                Place::Outside => false,
+
+                Place::Inside(included) => {
+                    included.is_file()
+                        && place_settings(top, &included).is_some_and(|more| more.is_empty())
+                }
+            }
+        })
+    })
+}
+
+/// The names and values of the settings in one file that name another place.
+fn place_settings(top: &Path, file: &Path) -> Option<Vec<(String, String)>> {
+    if !has_entry(file) {
+        return Some(Vec::new());
+    }
+
+    let mut command = git(top);
+
+    command
+        // Only this file matters, so Git need not look for a repository.
+        .env("GIT_DIR", "/dev/null")
+        .args(["config", "--file"])
+        .arg(file)
+        .args(["-z", "--get-regexp", PLACE_SETTINGS]);
+
+    let listing = match run_with_input(command, None).ok()? {
+        // 1 is the answer that no setting matches.
+        (Some(0 | 1), listing) => String::from_utf8(listing).ok()?,
+        _ => return None,
+    };
+
+    Some(
+        listing
+            .split('\0')
+            .filter(|setting| !setting.is_empty())
+            .map(|setting| {
+                let (name, value) = setting.split_once('\n').unwrap_or((setting, ""));
+
+                (name.to_string(), value.to_string())
+            })
+            .collect(),
+    )
+}
+
+fn is_own_repository(top: &Path, git_dir: &Path, common_dir: &Path) -> bool {
+    let marker = top.join(".git");
 
     // A linked worktree and a submodule keep their Git folder elsewhere on purpose. That
     // folder then names this one in return.
-    names_worktree(git_dir, common_dir, &marker) || names_submodule(root, git_dir, common_dir)
+    if git_dir == marker {
+        !has_entry(&git_dir.join("commondir"))
+    } else {
+        names_worktree(git_dir, common_dir, &marker) || names_submodule(top, git_dir, common_dir)
+    }
 }
 
 fn names_worktree(git_dir: &Path, common_dir: &Path, marker: &Path) -> bool {
@@ -313,6 +537,7 @@ fn names_submodule(root: &Path, git_dir: &Path, common_dir: &Path) -> bool {
         let mut command = git(root);
 
         command
+            .env("GIT_DIR", "/dev/null")
             .args(["config", "--file"])
             .arg(git_dir.join(name))
             .args(["--get", "core.worktree"]);
@@ -332,35 +557,6 @@ fn same_place(left: &Path, right: &Path) -> bool {
         (Ok(left), Ok(right)) => left == right,
         _ => false,
     }
-}
-
-/// Whether the objects of a repository are its own.
-///
-/// History is read from the object store. One that is a link, holds links, or lists the
-/// store of another repository as an alternate would show that repository's history.
-fn has_own_objects(common_dir: &Path) -> bool {
-    let objects = common_dir.join("objects");
-
-    if objects.join("info/alternates").symlink_metadata().is_ok() {
-        return false;
-    }
-
-    is_folder_without_links(&objects) && is_folder_without_links(&objects.join("pack"))
-}
-
-fn is_folder_without_links(folder: &Path) -> bool {
-    let is_real_folder = folder
-        .symlink_metadata()
-        .is_ok_and(|metadata| metadata.is_dir());
-
-    let Ok(entries) = folder.read_dir() else {
-        return false;
-    };
-
-    is_real_folder
-        && entries
-            .flatten()
-            .all(|entry| entry.file_type().is_ok_and(|kind| !kind.is_symlink()))
 }
 
 // Through the environment and not `-c`, which cuts a setting at its first equals sign and

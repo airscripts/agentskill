@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use agentskill_core::fs::{MAX_FILE_BYTES, RepoFile, read_repo_text};
+use agentskill_core::fs::{MAX_FILE_BYTES, RepoFile, entries, has, read_repo_text};
 use agentskill_core::{Result, error::validate_repo, language::is_test_path};
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -314,7 +314,7 @@ fn has_project_evidence(language: &str, root: &Path) -> bool {
         _ => return false,
     };
 
-    markers.iter().any(|marker| root.join(marker).exists())
+    markers.iter().any(|marker| has(root, &root.join(marker)))
         || matches!(language, "fsharp" | "visualbasic") && root_has_suffix(root, ".fsproj")
         || matches!(language, "fsharp" | "visualbasic") && root_has_suffix(root, ".vbproj")
         || language == "nim" && root_has_suffix(root, ".nimble")
@@ -325,11 +325,7 @@ fn has_project_evidence(language: &str, root: &Path) -> bool {
 }
 
 fn root_has_suffix(root: &Path, suffix: &str) -> bool {
-    root.read_dir().ok().is_some_and(|entries| {
-        entries
-            .flatten()
-            .any(|entry| entry.file_name().to_string_lossy().ends_with(suffix))
-    })
+    entries(root, root).any(|entry| entry.file_name().to_string_lossy().ends_with(suffix))
 }
 
 fn map_tests(sources: &[&RepoFile], tests: &[&RepoFile]) -> Value {

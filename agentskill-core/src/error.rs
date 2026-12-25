@@ -49,6 +49,10 @@ pub fn error_payload(error: impl ToString, script: &str) -> serde_json::Value {
     serde_json::json!({"error": error.to_string(), "script": script})
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the user names this path, not the repository"
+)]
 pub fn validate_repo(path: &str) -> Result<std::path::PathBuf> {
     let repo = std::path::Path::new(path)
         .canonicalize()

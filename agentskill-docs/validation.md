@@ -39,6 +39,7 @@ in both, for the root and for nested documents:
 | [Facts](#facts) are in the evidence. | Error | Error |
 | Those facts are not merely inferred or uncertain. | Warning | Warning |
 | [`make` and `cargo` commands](#commands) have support. | Warning | Warning |
+| Git can tell which files it ignores. | Note | Note |
 | The signature is there, or absent where it is turned off. | Error | Error |
 | The reference has `## Provenance And Decisions` with every field. | Error | Error |
 | The reference comes from this version of Agentskill. | No | Warning |
@@ -79,11 +80,13 @@ an `index.ts`, `index.tsx`, or `index.jsx`, as in an import.
 There is no finding for these, because they can be right:
 
 - Files that Git ignores, and everything in folders that tools fill, such as
-  `target`, `dist`, `vendor`, and `node_modules`. When Git fails, its ignored files are
-  reported like all others. So are those of a repository that keeps its Git folder or its
-  objects elsewhere, whose Git data is [not read](./architecture.md).
+  `target`, `dist`, `vendor`, and `node_modules`. Where Git cannot tell which files it
+  ignores, no missing path is reported, and one note, `unchecked_paths`, says why. That is
+  so when Git is not installed or fails, and in a repository that keeps its Git data or
+  its list of patterns [elsewhere](./architecture.md).
 - Paths in a submodule, in another repository below this one, or in a linked folder.
-- Paths that leave the repository, by `..` or through a link, or start with `/` or `~` between backticks.
+- Paths that leave the repository, by `..` or through a link, or start with `/` or `~`
+  between backticks.
 - Patterns such as `src/**/*.js`, whether a file matches or not. A rule often names
   what must not be there.
 - Examples: names with `foo`, `baz`, `qux`, or `example`, names that start with
@@ -97,7 +100,8 @@ There is no finding for these, because they can be right:
   reason.
 
 Nothing outside the repository is looked at, so a report never tells whether something is
-there.
+there. The work for all paths together is limited, and what is left after that has no
+finding. Only a repository made to slow the program down comes that far.
 
 Blocks of code are not read for paths, whether they are fenced or indented. As in
 Markdown, a backtick that is never closed ends at the next one in its paragraph or

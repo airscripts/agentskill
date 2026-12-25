@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use agentskill_core::fs::{collect_files, read_repo_text};
+use agentskill_core::fs::{collect_files, entries, has, has_folder, read_repo_text};
 use agentskill_core::{Result, error::validate_repo};
 use serde_json::{Map, Value, json};
 
@@ -74,7 +74,7 @@ fn run_with_data(root: &Path, files: &[agentskill_core::fs::RepoFile]) -> Result
 
     let package = parse_json(&read(root, "package.json"));
 
-    let has_typescript = has_language("typescript") || root.join("tsconfig.json").exists();
+    let has_typescript = has_language("typescript") || has(root, &root.join("tsconfig.json"));
     let has_javascript = has_language("javascript");
 
     let javascript_config = detect_javascript(root, &package, has_typescript);
@@ -102,14 +102,14 @@ fn run_with_data(root: &Path, files: &[agentskill_core::fs::RepoFile]) -> Result
         );
     }
 
-    if has_language("go") || root.join("go.mod").exists() {
+    if has_language("go") || has(root, &root.join("go.mod")) {
         result.insert(
             "go".into(),
             json!(attach_editorconfig(detect_go(root), &editor_sections, "go")),
         );
     }
 
-    if has_language("rust") || root.join("Cargo.toml").exists() {
+    if has_language("rust") || has(root, &root.join("Cargo.toml")) {
         result.insert(
             "rust".into(),
             json!(attach_editorconfig(
@@ -342,7 +342,7 @@ fn detect_python(root: &Path) -> Map<String, Value> {
         }
     }
 
-    if root.join("ruff.toml").exists() {
+    if has(root, &root.join("ruff.toml")) {
         result.insert(
             "linter".into(),
             tool("ruff", "ruff.toml", parse_toml(&read(root, "ruff.toml"))),
@@ -363,7 +363,7 @@ fn detect_python(root: &Path) -> Map<String, Value> {
         result.insert("linter".into(), tool("flake8", &name, settings));
     }
 
-    if result.get("formatter").is_none() && root.join("black.toml").exists() {
+    if result.get("formatter").is_none() && has(root, &root.join("black.toml")) {
         result.insert(
             "formatter".into(),
             tool("black", "black.toml", parse_toml(&read(root, "black.toml"))),
@@ -373,7 +373,7 @@ fn detect_python(root: &Path) -> Map<String, Value> {
     if result.get("type_checker").is_none() {
         if let Some((name, settings)) = first_ini_config(root, &["mypy.ini", ".mypy.ini"], "mypy") {
             result.insert("type_checker".into(), tool("mypy", &name, settings));
-        } else if root.join("pyrightconfig.json").exists() {
+        } else if has(root, &root.join("pyrightconfig.json")) {
             result.insert(
                 "type_checker".into(),
                 tool(
@@ -415,7 +415,7 @@ fn detect_javascript(root: &Path, package: &Value, typescript: bool) -> Map<Stri
         );
     }
 
-    if typescript && root.join("tsconfig.json").exists() {
+    if typescript && has(root, &root.join("tsconfig.json")) {
         let config = parse_json(&read(root, "tsconfig.json"));
         result.insert(
             "type_checker".into(),
@@ -724,7 +724,7 @@ fn language_present(files: &[agentskill_core::fs::RepoFile], language: &str) -> 
 fn existing_markers(root: &Path, names: &[&str]) -> Vec<String> {
     names
         .iter()
-        .filter(|name| root.join(name).exists())
+        .filter(|name| has(root, &root.join(name)))
         .map(|name| (*name).into())
         .collect()
 }
@@ -732,7 +732,7 @@ fn existing_markers(root: &Path, names: &[&str]) -> Vec<String> {
 fn source_roots(root: &Path, names: &[&str]) -> Vec<String> {
     names
         .iter()
-        .filter(|name| root.join(name).is_dir())
+        .filter(|name| has_folder(root, &root.join(name)))
         .map(|name| (*name).into())
         .collect()
 }
@@ -741,23 +741,24 @@ fn source_roots(root: &Path, names: &[&str]) -> Vec<String> {
 fn project_files(root: &Path) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
 
-    collect_project_files(root, 0, &mut names);
+    collect_project_files(root, root, 0, &mut names);
     names
 }
 
-fn collect_project_files(directory: &Path, depth: usize, names: &mut BTreeSet<String>) {
+fn collect_project_files(
+    root: &Path,
+    directory: &Path,
+    depth: usize,
+    names: &mut BTreeSet<String>,
+) {
     if depth > MAX_MARKER_SEARCH_DEPTH {
         return;
     }
 
-    let Ok(entries) = directory.read_dir() else {
-        return;
-    };
-
     #[cfg(test)]
     tests::FOLDERS.with(|count| count.set(count.get() + 1));
 
-    for entry in entries.flatten() {
+    for entry in entries(root, directory) {
         let name = entry.file_name().to_string_lossy().into_owned();
 
         // The type of the entry itself, not of what a link points at: a link to a parent
@@ -772,7 +773,7 @@ fn collect_project_files(directory: &Path, depth: usize, names: &mut BTreeSet<St
 
         if kind.is_dir() {
             if !name.starts_with('.') {
-                collect_project_files(&entry.path(), depth + 1, names);
+                collect_project_files(root, &entry.path(), depth + 1, names);
             }
         } else if kind.is_file() && is_project_file {
             names.insert(name);
@@ -791,13 +792,13 @@ fn with_endings(names: &BTreeSet<String>, endings: &[&str]) -> Vec<String> {
 fn first_existing(root: &Path, names: &[&str]) -> Option<String> {
     names
         .iter()
-        .find(|name| root.join(name).exists())
+        .find(|name| has(root, &root.join(name)))
         .map(|name| (*name).into())
 }
 
 fn first_ini_config(root: &Path, names: &[&str], section: &str) -> Option<(String, Value)> {
     names.iter().find_map(|name| {
-        root.join(name).exists().then(|| {
+        has(root, &root.join(name)).then(|| {
             (
                 (*name).into(),
                 json!(parse_ini_section(&read(root, name), section)),
