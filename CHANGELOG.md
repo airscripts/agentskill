@@ -30,8 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   date, in nested documents too: paths, scope metadata, provenance, and a missing
   reference.
 - Findings in nested documents name the document with its folder.
-- `evidence`, `validate`, and `drift` are many times faster: 0.5 seconds instead of 23 in a
-  repository with 1,200 files.
+- `evidence`, `validate`, and `drift` are many times faster. In a repository with 1,200
+  files, `evidence` takes 0.3 seconds instead of 23, and `validate` 0.3 instead of 90.
 - Names without a folder, such as `config.toml`, and paths inside longer commands and
   blocks of code are no longer checked.
 - Git evidence (`revision`, `dirty`, and the `git` analyzer) needs Git 2.31 or newer, and a
