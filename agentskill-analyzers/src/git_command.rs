@@ -14,13 +14,23 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use agentskill_core::fs::{Place, find, locate};
+use agentskill_core::fs::{Place, is_on_this_machine, locate};
 
+// The settings with a path or a program that the commands here read, each without its effect.
+// Made by giving every name of `git help --config` a path outside the repository, and looking
+// whether an answer depends on what is there: the test `no_setting_shows_what_is_outside`
+// does that, and belongs to each new command. `OUTSIDE_FILE_SETTINGS`, `PLACE_SETTINGS`, and
+// the filters have rules of their own.
 const SAFE_SETTINGS: &[&str] = &[
     "core.fsmonitor=false",
-    "log.showSignature=false",
-    "protocol.allow=never",
     "core.hooksPath=/dev/null",
+    "diff.orderFile=/dev/null",
+    "log.mailmap=false",
+    "log.showSignature=false",
+    "mailmap.blob=",
+    "mailmap.file=/dev/null",
+    "protocol.allow=never",
+    "status.submoduleSummary=false",
     // A folder that only looks like the inside of `.git` must not be taken for a repository.
     "safe.bareRepository=explicit",
 ];
@@ -32,7 +42,7 @@ const OUTSIDE_FILE_SETTINGS: &str = r"^core\.(attributesfile|excludesfile)$";
 const EXCLUDES_SETTING: &str = r"^core\.excludesfile$";
 
 // Settings of the repository that name another place for its data.
-const PLACE_SETTINGS: &str = r"^(include(if\..*)?\.path|extensions\.refstorage)$";
+const PLACE_SETTINGS: &str = r"^(include(if\..*)?\.path|extensions\.refstorage|core\.worktree)$";
 
 // Where a caller such as a hook tells Git which repository to use, instead of the scanned one.
 const PLACE_VARIABLES: &[&str] = &[
@@ -71,8 +81,13 @@ const GIT_FILES: &[&str] = &[
 
 const GIT_FOLDERS: &[&str] = &["info", "objects", "refs", "reftable"];
 
-// Each one takes a few commands to check.
-const MAX_SUBMODULES: usize = 100;
+// Each repository below this one takes a few commands to check. The others count as not safe.
+const MAX_CHECKED_BELOW: usize = 100;
+
+// More folders than this are not searched for repositories, and then untracked files do not count.
+const MAX_FOLDERS: usize = 200_000;
+
+const GIT_LISTS: &[&str] = &[".gitattributes", ".gitignore", ".gitmodules"];
 
 // Emptying the programs of a filter is not enough: a filter marked as required makes Git
 // fail when its program is missing, and a failed check would read as a clean tree.
@@ -117,63 +132,170 @@ pub fn git_output(root: &Path, arguments: &[&str]) -> Result<Vec<u8>, GitFailure
 ///
 /// A submodule counts when its commit moved, which Git reads from the submodule's `HEAD`.
 /// Changes inside it would need Git to run there, under the submodule's own configuration.
+///
+/// Git also looks into the Git data of each folder with a `.git` of its own. Where that data
+/// is elsewhere, the answer would tell whether it exists. So a submodule like that is left
+/// out, and any other such folder is something untracked, whatever its `.git` names.
 pub fn is_dirty(root: &Path) -> bool {
-    let Ok(top) = require_own_repository(root) else {
-        return false;
-    };
-
-    let Some(filters) = repository_filters(root) else {
-        return false;
-    };
-
-    let mut command = git(root);
-    disarm_filters(&mut command, &filters);
-
-    match is_set_by_repository(root, OUTSIDE_FILE_SETTINGS) {
-        Ok(false) => {}
-
-        Ok(true) => {
-            command.args(["-c", "core.attributesFile=", "-c", "core.excludesFile="]);
-        }
-
-        Err(_) => return false,
-    }
-
-    let submodules = if has_own_submodules(&top) {
-        "--ignore-submodules=dirty"
-    } else {
-        "--ignore-submodules=all"
-    };
-
-    command.args(["status", "--porcelain", submodules]);
-
-    run(command).is_ok_and(|output| !output.is_empty())
+    try_is_dirty(root).unwrap_or(false)
 }
 
-/// Whether each submodule keeps its Git data in this repository. The `HEAD` of one that points
-/// at another repository would tell which commit is checked out there.
-fn has_own_submodules(top: &Path) -> bool {
+fn try_is_dirty(root: &Path) -> Result<bool, GitFailure> {
+    let top = require_own_repository(root)?;
+    let submodules = submodules(&top)?;
+    let below = Below::find(&top, &submodules);
+
+    if below.has_endless_list {
+        return Err(GitFailure::Refused);
+    }
+
+    let unsafe_repositories = below
+        .repositories
+        .iter()
+        .enumerate()
+        .filter(|(number, path)| {
+            *number >= MAX_CHECKED_BELOW || require_own_repository(&top.join(path)).is_err()
+        })
+        .map(|(_, path)| path.as_str())
+        .collect::<Vec<_>>();
+
+    let (left_out, untracked) = unsafe_repositories
+        .into_iter()
+        .partition::<Vec<_>, _>(|path| submodules.contains(*path));
+
+    if !untracked.is_empty() {
+        let ignored = ask_ignored(command_without_outside_files(&top)?, &untracked)?;
+
+        if untracked.iter().any(|path| !ignored.contains(*path)) {
+            return Ok(true);
+        }
+    }
+
+    let filters = repository_filters(root).ok_or(GitFailure::Refused)?;
+    let mut command = command_without_outside_files(&top)?;
+
+    disarm_filters(&mut command, &filters);
+    command.args(["status", "--porcelain", "--ignore-submodules=dirty"]);
+
+    if !below.is_complete {
+        command.arg("--untracked-files=no");
+    }
+
+    command.args(["--", ":(top)"]).args(
+        left_out
+            .iter()
+            .map(|path| format!(":(top,exclude,literal){path}")),
+    );
+
+    run(command).map(|output| !output.is_empty())
+}
+
+/// The folders of the submodules in the index, from the top.
+fn submodules(top: &Path) -> Result<HashSet<String>, GitFailure> {
     let mut command = git(top);
     command.args(["ls-files", "--stage", "-z"]);
 
-    let Ok(listing) = run(command) else {
-        return false;
-    };
+    // A name that is not text could not be told apart from the others here.
+    run(command)?
+        .split(|byte| *byte == 0)
+        .filter(|entry| entry.starts_with(b"160000 "))
+        .map(|entry| {
+            std::str::from_utf8(entry)
+                .ok()
+                .and_then(|entry| entry.split_once('\t'))
+                .map(|(_, path)| path.to_string())
+                .ok_or(GitFailure::Refused)
+        })
+        .collect()
+}
 
-    let listing = String::from_utf8_lossy(&listing);
+/// What is in the folders of a working tree that Git could follow elsewhere.
+struct Below {
+    /// Folders with a `.git` of their own, from the top.
+    repositories: Vec<String>,
+    /// Whether a list that Git reads in a folder is a pipe or a device.
+    has_endless_list: bool,
+    is_complete: bool,
+}
 
-    let submodules = listing
-        .split('\0')
-        .filter(|entry| entry.starts_with("160000 "))
-        .filter_map(|entry| entry.split_once('\t'))
-        .map(|(_, path)| top.join(path))
-        .filter(|path| path.join(".git").symlink_metadata().is_ok())
-        .collect::<Vec<_>>();
+impl Below {
+    fn find(top: &Path, submodules: &HashSet<String>) -> Self {
+        let mut below = Self {
+            repositories: Vec::new(),
+            has_endless_list: false,
+            is_complete: true,
+        };
 
-    submodules.len() <= MAX_SUBMODULES
-        && submodules
-            .iter()
-            .all(|path| find(top, path).is_some_and(|path| require_own_repository(&path).is_ok()))
+        let mut folders = vec![String::new()];
+        let mut count = 0;
+
+        while let Some(folder) = folders.pop() {
+            count += 1;
+
+            if count > MAX_FOLDERS {
+                below.is_complete = false;
+
+                // The submodules are in the index, so Git looks at them without a search too.
+                below.repositories = submodules
+                    .iter()
+                    .filter(|path| has_entry(&top.join(path).join(".git")))
+                    .cloned()
+                    .collect();
+
+                break;
+            }
+
+            let Ok(entries) = top.join(&folder).read_dir() else {
+                continue;
+            };
+
+            let entries = entries.flatten().collect::<Vec<_>>();
+            let is_named = |entry: &DirEntry, name: &str| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(name)
+            };
+
+            if !folder.is_empty() && entries.iter().any(|entry| is_named(entry, ".git")) {
+                below.repositories.push(folder);
+                continue;
+            }
+
+            for entry in entries {
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+
+                let is_list = GIT_LISTS.iter().any(|name| is_named(&entry, name));
+
+                if is_list && !kind.is_file() && !kind.is_dir() && !kind.is_symlink() {
+                    below.has_endless_list = true;
+                }
+
+                if kind.is_dir() && !is_named(&entry, ".git") {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    let separator = if folder.is_empty() { "" } else { "/" };
+
+                    folders.push(format!("{folder}{separator}{name}"));
+                }
+            }
+        }
+
+        below.repositories.sort_unstable();
+        below
+    }
+}
+
+/// A command for which the lists that the repository's settings name elsewhere are empty.
+fn command_without_outside_files(top: &Path) -> Result<Command, GitFailure> {
+    let mut command = git(top);
+
+    if is_set_by_repository(top, OUTSIDE_FILE_SETTINGS)? {
+        command.args(["-c", "core.attributesFile=", "-c", "core.excludesFile="]);
+    }
+
+    Ok(command)
 }
 
 /// Those of the paths that Git ignores in the repository.
@@ -187,7 +309,24 @@ pub fn ignored_paths(root: &Path, paths: &[&str]) -> Result<HashSet<String>, Git
         return Err(GitFailure::Refused);
     }
 
-    let mut command = git(root);
+    if paths.iter().any(|path| has_endless_ignore_list(root, path)) {
+        return Err(GitFailure::Refused);
+    }
+
+    ask_ignored(git(root), paths)
+}
+
+/// Whether Git would wait for a pipe or a device on the way to a path.
+fn has_endless_ignore_list(root: &Path, path: &str) -> bool {
+    Path::new(path).ancestors().skip(1).any(|folder| {
+        root.join(folder)
+            .join(".gitignore")
+            .symlink_metadata()
+            .is_ok_and(|kind| !kind.is_file() && !kind.is_dir() && !kind.is_symlink())
+    })
+}
+
+fn ask_ignored(mut command: Command, paths: &[&str]) -> Result<HashSet<String>, GitFailure> {
     command.args(["check-ignore", "--stdin", "-z"]);
 
     let question = paths
@@ -368,15 +507,12 @@ fn git_folders(marker: &Path) -> Option<(PathBuf, PathBuf)> {
 
     let pointer = read_pointer(marker)?;
     let named = pointer.strip_prefix("gitdir:")?.trim();
-    let git_dir = marker.parent()?.join(named).canonicalize().ok()?;
+    let git_dir = real_place(&marker.parent()?.join(named))?;
 
     let shared = git_dir.join("commondir");
 
     let common_dir = if has_entry(&shared) {
-        git_dir
-            .join(read_pointer(&shared)?.trim())
-            .canonicalize()
-            .ok()?
+        real_place(&git_dir.join(read_pointer(&shared)?.trim()))?
     } else {
         git_dir.clone()
     };
@@ -437,6 +573,11 @@ fn has_own_settings(top: &Path, git_dir: &Path, common_dir: &Path) -> bool {
         settings.iter().all(|(name, value)| {
             if name == "extensions.refstorage" {
                 return matches!(value.as_str(), "files" | "reftable");
+            }
+
+            // Whether it is this folder is asked later, and only when no other machine is named.
+            if name == "core.worktree" {
+                return is_on_this_machine(Path::new(value));
             }
 
             // Git reads `~` and `%(prefix)` as folders elsewhere.
@@ -553,10 +694,16 @@ fn names_submodule(root: &Path, git_dir: &Path, common_dir: &Path) -> bool {
 // A relative path is joined to a folder before it comes here; an absolute one replaces
 // that folder in the join.
 fn same_place(left: &Path, right: &Path) -> bool {
-    match (left.canonicalize(), right.canonicalize()) {
-        (Ok(left), Ok(right)) => left == right,
+    match (real_place(left), real_place(right)) {
+        (Some(left), Some(right)) => left == right,
         _ => false,
     }
+}
+
+fn real_place(path: &Path) -> Option<PathBuf> {
+    is_on_this_machine(path)
+        .then(|| path.canonicalize().ok())
+        .flatten()
 }
 
 // Through the environment and not `-c`, which cuts a setting at its first equals sign and

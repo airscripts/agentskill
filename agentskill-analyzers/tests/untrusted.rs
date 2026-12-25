@@ -835,3 +835,282 @@ fn a_huge_file_does_not_hold_the_scan_up() {
 
     assert!(start.elapsed().as_secs() < 10);
 }
+
+/// A repository in which Git has something to do: changes, new files, filters, two commits, and
+/// a submodule.
+fn busy_repository() -> TempDir {
+    let inner = committed_repository();
+    let directory = committed_repository();
+    let place = inner.path().to_str().unwrap();
+
+    fs::write(directory.path().join(".gitattributes"), "*.py diff=x\n").unwrap();
+    fs::write(directory.path().join(".gitignore"), "a.txt\n").unwrap();
+
+    let add = ["submodule", "--quiet", "add", place, "inner"];
+    let allow = ["-c", "protocol.file.allow=always"];
+
+    git(directory.path(), &[&allow[..], &add[..]].concat());
+    git(directory.path(), &["add", "."]);
+    git(directory.path(), &["commit", "--quiet", "-m", "feat: add"]);
+
+    directory
+}
+
+/// What Git answers with a changed file, and with nothing but a new one.
+fn git_answers(directory: &Path) -> String {
+    let changed = directory.join("main.py");
+    let new = directory.join("new.txt");
+
+    fs::write(&changed, "print('three')\n").unwrap();
+    let with_change = answers_of_each_use(directory);
+
+    fs::write(&changed, "print('one')\n").unwrap();
+    fs::write(&new, "text\n").unwrap();
+    let with_new = answers_of_each_use(directory);
+
+    fs::remove_file(new).unwrap();
+    with_change + &with_new
+}
+
+/// What each use of Git answers, and that none waits for something.
+fn answers_of_each_use(directory: &Path) -> String {
+    let start = std::time::Instant::now();
+    let ignored = agentskill_analyzers::ignored_paths(directory, &["a.txt", "b.txt"]);
+    let index = agentskill_analyzers::git_output(directory, &["ls-files", "--stage", "-z"]);
+
+    let answers = format!(
+        "{} {} {ignored:?} {index:?}",
+        evidence(directory)["repository"],
+        history(directory)
+    );
+
+    assert!(start.elapsed().as_secs() < 30, "{answers}");
+    answers
+}
+
+/// Puts nothing, a program, and a pipe at a place, one after the other.
+fn answers_with_each_thing_at(place: &Path, answer: impl Fn() -> String) -> [String; 3] {
+    use std::os::unix::fs::PermissionsExt;
+
+    let marker = place.with_extension("ran");
+    let nothing = answer();
+
+    // It is a program, and a list of patterns too.
+    let program = format!("#!/bin/sh\ntouch '{}'\n*.txt\n", marker.display());
+    fs::write(place, program).unwrap();
+    fs::set_permissions(place, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let file = answer();
+    assert!(!marker.exists(), "a program was run");
+    fs::remove_file(place).unwrap();
+
+    let made = Command::new("mkfifo").arg(place).status().unwrap();
+    assert!(made.success());
+
+    let pipe = answer();
+    fs::remove_file(place).unwrap();
+
+    [nothing, file, pipe]
+}
+
+#[test]
+fn settings_with_a_path_or_a_program_change_no_answer() {
+    let settings = [
+        "blame.ignoreRevsFile",
+        "commit.template",
+        "core.alternateRefsCommand",
+        "core.askPass",
+        "core.editor",
+        "core.fsmonitor",
+        "core.gitProxy",
+        "core.hooksPath",
+        "core.pager",
+        "core.sshCommand",
+        "credential.helper",
+        "diff.external",
+        "diff.orderFile",
+        "diff.x.command",
+        "diff.x.textconv",
+        "fetch.fsck.skipList",
+        "format.signatureFile",
+        "fsck.skipList",
+        "fsmonitor.socketDir",
+        "gpg.program",
+        "gpg.ssh.allowedSignersFile",
+        "gpg.ssh.defaultKeyCommand",
+        "gpg.ssh.revocationFile",
+        "gpg.x509.program",
+        "hook.x.command",
+        "http.cookieFile",
+        "init.templateDir",
+        "interactive.diffFilter",
+        "mailmap.blob",
+        "mailmap.file",
+        "merge.x.driver",
+        "pager.log",
+        "pager.status",
+        "receive.fsck.skipList",
+        "sequence.editor",
+        "trace2.eventTarget",
+        "trace2.normalTarget",
+        "trace2.perfTarget",
+        "trailer.x.cmd",
+        "trailer.x.command",
+        "uploadpack.packObjectsHook",
+    ];
+
+    let around = tempdir().unwrap();
+    let place = around.path().join("outside");
+    let directory = busy_repository();
+    let without = git_answers(directory.path());
+
+    for setting in settings {
+        git(
+            directory.path(),
+            &["config", setting, place.to_str().unwrap()],
+        );
+    }
+
+    for setting in [
+        "hook.x.event=post-index-change",
+        "log.mailmap=true",
+        "log.showSignature=true",
+        "status.submoduleSummary=true",
+    ] {
+        let (name, value) = setting.split_once('=').unwrap();
+
+        git(directory.path(), &["config", name, value]);
+    }
+
+    for answer in answers_with_each_thing_at(&place, || git_answers(directory.path())) {
+        assert_eq!(answer, without);
+    }
+}
+
+/// Tries every setting that the installed Git knows. Run it after a new Git command or a new
+/// version of Git: `cargo test --test untrusted -- --ignored`.
+#[test]
+#[ignore = "takes a quarter of an hour"]
+fn no_setting_shows_what_is_outside() {
+    let listing = Command::new("git")
+        .args(["help", "--config"])
+        .output()
+        .unwrap();
+
+    let listing = String::from_utf8(listing.stdout).unwrap();
+
+    let names = listing
+        .lines()
+        .filter(|name| name.contains('.') && !name.contains(' '))
+        .map(|name| {
+            let parts = name.split('<').map(|part| match part.split_once('>') {
+                Some((_, rest)) => format!("x{rest}"),
+                None => part.to_string(),
+            });
+
+            parts.collect::<String>().replace('*', "x")
+        })
+        .collect::<Vec<_>>();
+
+    let around = tempdir().unwrap();
+    let place = around.path().join("outside");
+    let directory = busy_repository();
+    let settings = directory.path().join(".git/config");
+    let original = fs::read(&settings).unwrap();
+    let mut shown = Vec::new();
+    let mut tried = 0;
+
+    for name in names {
+        let status = Command::new("git")
+            .args(["config", &name, place.to_str().unwrap()])
+            .current_dir(directory.path())
+            .status()
+            .unwrap();
+
+        // A few names in the list are ones that Git itself does not take.
+        if !status.success() {
+            continue;
+        }
+
+        tried += 1;
+        let answers = answers_with_each_thing_at(&place, || git_answers(directory.path()));
+
+        if answers[0] != answers[1] || answers[0] != answers[2] {
+            shown.push(name);
+        }
+
+        fs::write(&settings, &original).unwrap();
+    }
+
+    assert!(shown.is_empty(), "{shown:?}");
+    assert!(tried > 500, "{tried}");
+}
+
+#[test]
+fn a_folder_below_with_git_data_elsewhere_does_not_show_in_dirty() {
+    let around = tempdir().unwrap();
+    let outside = around.path().join("outside");
+    let directory = committed_repository();
+    let nest = directory.path().join("nest");
+    let dirty = || evidence(directory.path())["repository"]["dirty"].clone();
+
+    fs::create_dir(&nest).unwrap();
+    assert_eq!(dirty(), Value::Bool(false));
+
+    type Prepare<'a> = &'a dyn Fn(&Path);
+
+    let by_file: Prepare = &|marker| {
+        fs::write(marker, format!("gitdir: {}/.git\n", outside.display())).unwrap();
+    };
+
+    let by_link: Prepare = &|marker| symlink(outside.join(".git"), marker).unwrap();
+
+    let by_head: Prepare = &|marker| {
+        fs::create_dir_all(marker.join("objects")).unwrap();
+        fs::create_dir_all(marker.join("refs")).unwrap();
+        symlink(outside.join(".git/HEAD"), marker.join("HEAD")).unwrap();
+    };
+
+    for prepare in [by_file, by_link, by_head] {
+        prepare(&nest.join(".git"));
+
+        for is_ignored in [false, true] {
+            let patterns = if is_ignored { "nest\n" } else { "" };
+            fs::write(directory.path().join(".git/info/exclude"), patterns).unwrap();
+
+            let without = dirty();
+            fs::rename(committed_repository().path(), &outside).unwrap();
+            let with = dirty();
+            fs::remove_dir_all(&outside).unwrap();
+
+            assert_eq!(without, Value::Bool(!is_ignored));
+            assert_eq!(with, without);
+        }
+
+        fs::remove_dir_all(&nest).unwrap();
+        fs::create_dir(&nest).unwrap();
+    }
+
+    // A repository of its own is something untracked, as Git sees it.
+    fs::write(directory.path().join(".git/info/exclude"), "").unwrap();
+    git(&nest, &["init", "--quiet"]);
+    git(
+        &nest,
+        &["commit", "--quiet", "--allow-empty", "-m", "feat: nest"],
+    );
+    assert_eq!(dirty(), Value::Bool(true));
+}
+
+#[test]
+fn a_list_of_git_that_is_a_pipe_holds_nothing_up() {
+    for name in [".gitignore", ".gitattributes", ".gitmodules"] {
+        let directory = committed_repository();
+        let made = Command::new("mkfifo")
+            .arg(directory.path().join(name))
+            .status()
+            .unwrap();
+
+        assert!(made.success());
+        answers_of_each_use(directory.path());
+    }
+}

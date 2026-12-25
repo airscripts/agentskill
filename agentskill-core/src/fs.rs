@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 use crate::language::{
     LanguageRole, LanguageSpec, is_test_path, language_for_content, language_role,
@@ -248,6 +248,10 @@ fn inner_names(root: &Path, path: &Path) -> Option<Vec<OsString>> {
 /// path with `..` before it is refused, because it would tell whether the folders exist that
 /// it goes through.
 fn below_another_name<'a>(root: &Path, path: &'a Path) -> Option<&'a Path> {
+    if !is_on_this_machine(path) {
+        return None;
+    }
+
     let real_root = root.canonicalize().ok()?;
     let mut folder = PathBuf::new();
 
@@ -258,12 +262,31 @@ fn below_another_name<'a>(root: &Path, path: &'a Path) -> Option<&'a Path> {
 
         folder.push(component);
 
+        // `C:` alone is the current folder of that drive.
+        if matches!(component, Component::Prefix(_)) {
+            continue;
+        }
+
         if folder.canonicalize().is_ok_and(|real| real == real_root) {
             return path.strip_prefix(&folder).ok();
         }
     }
 
     None
+}
+
+/// Whether a path names a place on a drive, and not on another machine or a device.
+///
+/// Windows reads `//host/share` as the folder of another machine, and only asking for it
+/// connects to that machine.
+pub fn is_on_this_machine(path: &Path) -> bool {
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => {
+            matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
+
+        _ => true,
+    }
 }
 
 /// The place of something in the repository. What a link outside leads to counts as absent.
