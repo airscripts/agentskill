@@ -254,3 +254,72 @@ fn programs_that_a_repository_names_for_git_are_not_run() {
     assert_eq!(subjects(folder.path(), "missing_path"), ["docs/gone.md"]);
     assert!(!marker.exists());
 }
+
+#[test]
+fn many_links_and_words_take_no_time() {
+    let words = (0..3_000)
+        .map(|number| format!("`src/gone_{number}.rs` "))
+        .collect::<String>();
+
+    let folder = repository(&words);
+
+    for number in 0..3_000 {
+        let parent = folder.path().join(format!("folder_{number}"));
+
+        fs::create_dir(&parent).unwrap();
+        symlink("../docs", parent.join("src")).unwrap();
+    }
+
+    let start = std::time::Instant::now();
+    let answer = answer(folder.path(), "validate");
+
+    assert!(answer.contains("\"findings\""));
+    assert!(start.elapsed().as_secs() < 10);
+}
+
+#[test]
+fn a_repository_that_shares_its_objects_has_no_false_errors() {
+    let source = repository("Text.");
+    let around = tempdir().unwrap();
+    let clone = around.path().join("clone");
+
+    let git = |folder: &Path, arguments: &[&str]| {
+        let status = Command::new("git")
+            .args(["-c", "user.name=Agentskill Tests"])
+            .args(["-c", "user.email=tests@agentskill.invalid"])
+            .args(["-c", "commit.gpgSign=false"])
+            .args(arguments)
+            .current_dir(folder)
+            .status()
+            .unwrap();
+
+        assert!(status.success());
+    };
+
+    fs::write(source.path().join(".gitignore"), "ignored.md\n").unwrap();
+    fs::write(
+        source.path().join("AGENTS.md"),
+        document("See `docs/ignored.md`."),
+    )
+    .unwrap();
+
+    git(source.path(), &["init", "--quiet"]);
+    git(source.path(), &["add", "."]);
+    git(source.path(), &["commit", "--quiet", "-m", "feat: fixture"]);
+
+    let place = source.path().to_str().unwrap();
+    git(
+        around.path(),
+        &["clone", "--quiet", "--shared", place, "clone"],
+    );
+
+    for command in ["validate", "drift"] {
+        let answer = answer(&clone, command);
+
+        assert!(!answer.contains("missing_path"), "{answer}");
+        assert_eq!(answer.matches("unchecked_paths").count(), 1, "{answer}");
+        assert!(answer.starts_with("Some(0)"), "{answer}");
+    }
+
+    assert!(!answer(source.path(), "validate").contains("unchecked_paths"));
+}

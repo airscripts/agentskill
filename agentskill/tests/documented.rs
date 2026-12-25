@@ -795,14 +795,17 @@ fn another_repository_below_hides_only_its_own_paths() {
 }
 
 #[test]
-fn an_error_of_git_hides_nothing() {
-    let folder = full_repository("`src/gone.rs`");
+fn without_an_answer_of_git_no_path_is_an_error() {
+    let folder = full_repository("`src/gone.rs` and `src/also_gone.rs`");
 
     fs::write(folder.path().join(".git/config"), "[broken").unwrap();
 
-    let (_, report) = run(folder.path(), &["validate"]);
+    for command in ["validate", "drift"] {
+        let (status, report) = run(folder.path(), &[command]);
 
-    assert_eq!(findings(&report), ["error missing_path"]);
+        assert_eq!(status, 0);
+        assert_eq!(findings(&report), ["info unchecked_paths"]);
+    }
 }
 
 #[cfg(unix)]

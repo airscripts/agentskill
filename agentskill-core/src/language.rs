@@ -1,9 +1,8 @@
-use std::io::Read;
 use std::path::Path;
 
 use serde::Serialize;
 
-const MAX_DETECTION_BYTES: usize = 1_000_000;
+use crate::fs::{entries, has, read_text};
 
 /// Categorizes languages so analyzers can group source and metadata consistently.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -180,13 +179,13 @@ pub fn language_role(id: &str) -> Option<LanguageRole> {
 
 /// Detects a language from a path and its contents when the path is ambiguous.
 pub fn language_for_path(path: &Path) -> Option<&'static LanguageSpec> {
-    let content = read_detection_content(path);
+    let content = read_text(path);
     language_for_content(path, &content, None)
 }
 
 /// Resolves ambiguous extensions with repository-level markers.
 pub fn language_for_file(path: &Path, repo_root: Option<&Path>) -> Option<&'static LanguageSpec> {
-    let content = read_detection_content(path);
+    let content = read_text(path);
     language_for_content(path, &content, repo_root)
 }
 
@@ -286,28 +285,11 @@ fn metadata_by_id(id: &str) -> Option<&'static LanguageMetadata> {
     LANGUAGE_METADATA.iter().find(|metadata| metadata.id == id)
 }
 
-fn read_detection_content(path: &Path) -> String {
-    let Ok(file) = std::fs::File::open(path) else {
-        return String::new();
-    };
-
-    let mut bytes = Vec::new();
-    if file
-        .take(MAX_DETECTION_BYTES as u64)
-        .read_to_end(&mut bytes)
-        .is_err()
-    {
-        return String::new();
-    }
-
-    String::from_utf8_lossy(&bytes).into_owned()
-}
-
 fn looks_like_objectivec(content: &str, repo_root: Option<&Path>) -> bool {
     let project_marker = repo_root.is_some_and(|root| {
         ["Podfile", "Podfile.lock"]
             .iter()
-            .any(|marker| root.join(marker).exists())
+            .any(|marker| has(root, &root.join(marker)))
     });
     project_marker
         || content.contains("@interface")
@@ -318,12 +300,11 @@ fn looks_like_objectivec(content: &str, repo_root: Option<&Path>) -> bool {
 
 fn looks_like_matlab(content: &str, repo_root: Option<&Path>) -> bool {
     let project_marker = repo_root.is_some_and(|root| {
-        root.read_dir().ok().is_some_and(|entries| {
-            entries.flatten().any(|entry| {
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                name.ends_with(".prj") || name.ends_with(".mlproj")
-            })
+        entries(root, root).any(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+
+            name.ends_with(".prj") || name.ends_with(".mlproj")
         })
     });
     project_marker

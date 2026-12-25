@@ -14,7 +14,7 @@ pub fn run(repo: &str) -> Result<serde_json::Value> {
             return Ok(json!({"error": "git executable not found", "script": "git"}));
         }
 
-        Err(GitFailure::NoRepository) => {
+        Err(GitFailure::NoRepository | GitFailure::Refused) => {
             return Ok(json!({"error": "not a git repository", "script": "git"}));
         }
     };

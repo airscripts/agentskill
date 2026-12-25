@@ -17,6 +17,10 @@ repository = "https://github.com/airscripts/agentskill"
 homepage = "https://github.com/airscripts/agentskill"
 documentation = "https://docs.rs/agentskill"
 
+# On in the code of each crate, and off in the tests, which make the files that they look at.
+[workspace.lints.clippy]
+disallowed_methods = "allow"
+
 [workspace.dependencies]
 agentskill-core = { path = "agentskill-core", version = "2.1.0" }
 agentskill-analyzers = { path = "agentskill-analyzers", version = "2.1.0" }

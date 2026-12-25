@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 use agentskill_core::config::SignatureMode;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 

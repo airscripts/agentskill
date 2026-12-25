@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use agentskill_core::Result;
 use agentskill_core::document::{normalize_section_name, parse};
 use agentskill_core::error::AgentskillError;
-use agentskill_core::fs::{MAX_FILE_BYTES, collect_files, read_repo_text};
+use agentskill_core::fs::{MAX_FILE_BYTES, collect_files, has_file, has_folder, read_repo_text};
 use serde_json::{Value, json};
 
 const PROJECT_MARKERS: &[&str] = &[
@@ -62,8 +62,8 @@ pub fn run(repo: &str, selected: Option<&[String]>) -> Result<Value> {
                 parent: nearest_parent(path, &candidates),
                 path: path.clone(),
                 markers: Vec::new(),
-                operational: root.join(path).join("AGENTS.md").is_file(),
-                reference: root.join(path).join("AGENTS.reference.md").is_file(),
+                operational: has_file(&root, &root.join(path).join("AGENTS.md")),
+                reference: has_file(&root, &root.join(path).join("AGENTS.reference.md")),
                 managed: path.is_empty()
                     || has_scope_metadata(&root, &root.join(path).join("AGENTS.md")),
             };
@@ -125,7 +125,7 @@ pub fn normalize_scope(root: &Path, scope: &str) -> Result<String> {
     } else {
         root.join(&normalized)
     };
-    if !path.is_dir() {
+    if !has_folder(root, &path) {
         return Err(AgentskillError::InvalidPath(format!(
             "scope directory does not exist: {scope}"
         )));
@@ -159,10 +159,10 @@ fn discover(root: &Path) -> Result<Vec<ScopeEntry>> {
     let mut operational = BTreeSet::new();
     let mut references = BTreeSet::new();
 
-    if root.join("AGENTS.md").is_file() {
+    if has_file(root, &root.join("AGENTS.md")) {
         operational.insert(String::new());
     }
-    if root.join("AGENTS.reference.md").is_file() {
+    if has_file(root, &root.join("AGENTS.reference.md")) {
         references.insert(String::new());
     }
 

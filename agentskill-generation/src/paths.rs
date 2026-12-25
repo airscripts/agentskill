@@ -2,13 +2,15 @@
 //!
 //! A path that is reported by mistake stops somebody whose document is right, so what can mean
 //! something else gives no finding. The rules are in `agentskill-docs/validation.md`.
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
-use agentskill_analyzers::{git_output, ignored_paths};
+use agentskill_analyzers::{GitFailure, git_output, ignored_paths};
 use agentskill_core::error::{AgentskillError, Result};
-use agentskill_core::fs::{MAX_FILE_BYTES, Place, locate, read_repo_text};
+use agentskill_core::fs::{
+    MAX_FILE_BYTES, Place, entries, has_file, locate, locate_with_steps, read_repo_text,
+};
 
 use crate::markdown::Parts;
 
@@ -241,6 +243,19 @@ const MAX_LENGTH: usize = 500;
 /// More entries than this are not listed, and then nothing is said about them.
 const MAX_ENTRIES: usize = 100_000;
 
+/// How much work goes into the paths of all documents, counted in names that are compared. After
+/// that, nothing more is said about them.
+const MAX_WORK: usize = 20_000_000;
+
+/// Looking at one part of a path on the disk takes about as long as this many comparisons.
+const WORK_OF_A_STEP: usize = 100;
+
+const WITHOUT_GIT: &str = "missing paths are not reported, because Git is not installed and \
+    cannot tell which of them it ignores";
+
+const WITHOUT_SAFE_GIT: &str = "missing paths are not reported, because Git failed or cannot be \
+    asked safely which of them it ignores, such as in a repository that keeps its Git data elsewhere";
+
 /// The files and folders below the root.
 #[derive(Default)]
 struct Listing {
@@ -248,6 +263,7 @@ struct Listing {
     entries: HashMap<String, Vec<String>>,
     /// The links to folders, whose content is not listed, in the same way.
     links: HashMap<String, Vec<String>>,
+    link_paths: HashSet<String>,
     count: usize,
 }
 
@@ -255,6 +271,9 @@ pub(crate) struct Repository {
     root: PathBuf,
     listing: OnceCell<Option<Listing>>,
     submodules: OnceCell<HashSet<String>>,
+    work: Cell<usize>,
+    git_failure: Cell<Option<GitFailure>>,
+    is_failure_told: Cell<bool>,
 }
 
 impl Repository {
@@ -263,6 +282,9 @@ impl Repository {
             root: root.to_path_buf(),
             listing: OnceCell::new(),
             submodules: OnceCell::new(),
+            work: Cell::new(0),
+            git_failure: Cell::new(None),
+            is_failure_told: Cell::new(false),
         }
     }
 
@@ -273,17 +295,45 @@ impl Repository {
     /// Whether something is at this path. One that leads out of the repository counts as there,
     /// whatever is outside, because it cannot be judged from here.
     pub(crate) fn has(&self, path: &Path) -> bool {
-        locate(&self.root, path) != Place::Missing
+        self.place(path) != Place::Missing
+    }
+
+    /// Like `locate`, until the work is used up. Then nothing can be judged any more.
+    fn place(&self, path: &Path) -> Place {
+        if !self.spend(0) {
+            return Place::Outside;
+        }
+
+        let (place, steps) = locate_with_steps(&self.root, path);
+
+        self.spend(steps * WORK_OF_A_STEP);
+        place
+    }
+
+    /// Whether there is work left after this.
+    fn spend(&self, work: usize) -> bool {
+        self.work.set(self.work.get().saturating_add(work));
+        self.work.get() < MAX_WORK
+    }
+
+    /// Why missing paths are not reported, for the first document in which that matters.
+    pub(crate) fn take_unchecked_reason(&self) -> Option<&'static str> {
+        let failure = self.git_failure.get()?;
+
+        (!self.is_failure_told.replace(true)).then_some(match failure {
+            GitFailure::NoProgram => WITHOUT_GIT,
+            _ => WITHOUT_SAFE_GIT,
+        })
     }
 
     /// Whether there is a document to read. A link out of the repository counts, so that reading
     /// it says what is wrong.
     pub(crate) fn has_document(&self, path: &Path) -> bool {
-        match locate(&self.root, path) {
-            Place::Inside(path) => path.is_file(),
-            Place::Outside => true,
-            Place::Missing => false,
-        }
+        has_file(&self.root, path) || locate(&self.root, path) == Place::Outside
+    }
+
+    fn is_file_inside(&self, path: &Path) -> bool {
+        matches!(self.place(path), Place::Inside(path) if has_file(&self.root, &path))
     }
 
     pub(crate) fn read(&self, path: &Path) -> Result<String> {
@@ -313,7 +363,9 @@ impl Repository {
     /// Whether a file or folder somewhere has this path at its end, or may have it.
     pub(crate) fn has_ending(&self, ending: &str) -> bool {
         self.listing().is_none_or(|listing| {
-            listing.matching(ending).next().is_some() || self.is_behind_link(listing, ending)
+            !self.spend(listing.count_of(ending))
+                || listing.matching(ending).next().is_some()
+                || self.is_behind_link(listing, ending)
         })
     }
 
@@ -322,14 +374,13 @@ impl Repository {
         folders_of(ending).any(|folder| {
             let name = folder.rsplit('/').next().unwrap_or(folder);
             let rest = ending[folder.len()..].trim_start_matches('/');
+            let links = listing.links.get(name).map_or(&[][..], Vec::as_slice);
 
-            listing
-                .links
-                .get(name)
-                .into_iter()
-                .flatten()
-                .filter(|link| link.as_str() == folder || link.ends_with(&format!("/{folder}")))
-                .any(|link| self.has(&self.root.join(link).join(rest)))
+            !self.spend(links.len())
+                || links
+                    .iter()
+                    .filter(|link| is_ending(link, folder))
+                    .any(|link| self.has(&self.root.join(link).join(rest)))
         })
     }
 
@@ -417,24 +468,31 @@ impl Repository {
         })
     }
 
-    /// The paths that Git ignores. None of them when Git fails, because an error of Git must not
-    /// hide a missing path.
-    fn ignored(&self, paths: &[&str]) -> HashSet<String> {
+    /// The paths that Git ignores, or `None` when there is a repository and Git cannot tell.
+    fn ignored(&self, paths: &[&str]) -> Option<HashSet<String>> {
         if paths.is_empty() {
-            return HashSet::new();
+            return Some(HashSet::new());
         }
 
-        ignored_paths(&self.root, paths).unwrap_or_default()
+        if self.git_failure.get().is_some() {
+            return None;
+        }
+
+        match ignored_paths(&self.root, paths) {
+            Ok(ignored) => Some(ignored),
+            Err(GitFailure::NoRepository) => Some(HashSet::new()),
+
+            Err(failure) => {
+                self.git_failure.set(Some(failure));
+                None
+            }
+        }
     }
 }
 
 impl Listing {
     fn add(&mut self, repository: &Repository, folder: &Path, prefix: &str) -> bool {
-        let Ok(children) = std::fs::read_dir(folder) else {
-            return true;
-        };
-
-        for child in children.flatten() {
+        for child in entries(&repository.root, folder) {
             let name = child.file_name().to_string_lossy().into_owned();
             let path = format!("{prefix}{name}");
             let kind = child.file_type();
@@ -446,16 +504,15 @@ impl Listing {
 
             // Only a link to a file in the repository is known to hold nothing.
             let is_open_link = kind.is_ok_and(|kind| kind.is_symlink())
-                && !matches!(
-                    locate(&repository.root, &child.path()),
-                    Place::Inside(target) if target.is_file()
-                );
+                && !repository.is_file_inside(&child.path());
 
             if is_open_link {
                 self.links
                     .entry(name.clone())
                     .or_default()
                     .push(path.clone());
+
+                self.link_paths.insert(path.clone());
             }
 
             self.entries.entry(name).or_default().push(path.clone());
@@ -472,11 +529,14 @@ impl Listing {
     }
 
     fn is_link(&self, path: &str) -> bool {
-        let name = path.rsplit('/').next().unwrap_or(path);
+        self.link_paths.contains(path)
+    }
 
-        self.links
-            .get(name)
-            .is_some_and(|links| links.iter().any(|link| link == path))
+    /// How many entries have the same last part.
+    fn count_of(&self, ending: &str) -> usize {
+        let name = ending.rsplit('/').next().unwrap_or(ending);
+
+        self.entries.get(name).map_or(0, Vec::len)
     }
 
     fn matching<'a>(&'a self, ending: &'a str) -> impl Iterator<Item = &'a str> {
@@ -487,12 +547,13 @@ impl Listing {
             .into_iter()
             .flatten()
             .map(String::as_str)
-            .filter(move |entry| {
-                entry
-                    .strip_suffix(ending)
-                    .is_some_and(|before| before.is_empty() || before.ends_with('/'))
-            })
+            .filter(move |entry| is_ending(entry, ending))
     }
+}
+
+fn is_ending(path: &str, ending: &str) -> bool {
+    path.strip_suffix(ending)
+        .is_some_and(|before| before.is_empty() || before.ends_with('/'))
 }
 
 /// `a`, `a/b`, and `a/b/c` for `a/b/c`.
@@ -552,7 +613,10 @@ pub(crate) fn missing(repository: &Repository, folder: &Path, parts: &Parts) -> 
         .map(String::as_str)
         .collect::<Vec<_>>();
 
-    let ignored = repository.ignored(&questions);
+    // Without the answer of Git, each of them can be right.
+    let Some(ignored) = repository.ignored(&questions) else {
+        return Vec::new();
+    };
 
     suspects
         .into_iter()

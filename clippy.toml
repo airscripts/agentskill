@@ -1,0 +1,25 @@
+# A scanned repository can hold links to anywhere. These would follow them, and `agentskill_core::fs`
+# stops where they leave the repository.
+disallowed-methods = [
+    { path = "std::path::Path::exists", reason = "use `agentskill_core::fs::has`" },
+    { path = "std::path::Path::try_exists", reason = "use `agentskill_core::fs::has`" },
+    { path = "std::path::Path::is_file", reason = "use `agentskill_core::fs::has_file`" },
+    { path = "std::path::Path::is_dir", reason = "use `agentskill_core::fs::has_folder`" },
+    { path = "std::path::Path::is_symlink", reason = "use `agentskill_core::fs::locate`" },
+    { path = "std::path::Path::metadata", reason = "use `agentskill_core::fs::locate`" },
+    { path = "std::path::Path::symlink_metadata", reason = "use `agentskill_core::fs::locate`" },
+    { path = "std::path::Path::canonicalize", reason = "use `agentskill_core::fs::locate`" },
+    { path = "std::path::Path::read_link", reason = "use `agentskill_core::fs::locate`" },
+    { path = "std::path::Path::read_dir", reason = "use `agentskill_core::fs::entries`" },
+    { path = "std::fs::exists", reason = "use `agentskill_core::fs::has`" },
+    { path = "std::fs::metadata", reason = "use `agentskill_core::fs::locate`" },
+    { path = "std::fs::symlink_metadata", reason = "use `agentskill_core::fs::locate`" },
+    { path = "std::fs::canonicalize", reason = "use `agentskill_core::fs::locate`" },
+    { path = "std::fs::read_link", reason = "use `agentskill_core::fs::locate`" },
+    { path = "std::fs::read_dir", reason = "use `agentskill_core::fs::entries`" },
+    { path = "std::fs::read", reason = "use `agentskill_core::fs::read_repo_text`" },
+    { path = "std::fs::read_to_string", reason = "use `agentskill_core::fs::read_repo_text`" },
+    { path = "std::fs::File::open", reason = "use `agentskill_core::fs::read_repo_text`" },
+    { path = "std::fs::OpenOptions::open", reason = "use `agentskill_core::fs::read_repo_text`" },
+    { path = "std::process::Command::new", reason = "use `agentskill_analyzers::git_output`" },
+]
