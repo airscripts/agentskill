@@ -430,3 +430,36 @@ fn links_that_multiply_are_not_followed_forever() {
     assert_eq!(place, Place::Missing);
     assert!(steps < 5_000);
 }
+
+#[test]
+fn the_folder_of_another_machine_is_not_asked_for() {
+    use agentskill_core::fs::{Place, is_on_this_machine, locate};
+
+    let directory = tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let start = std::time::Instant::now();
+
+    for path in [
+        "//agentskill.invalid/share/file.txt",
+        r"\\agentskill.invalid\share\file.txt",
+        r"\\?\UNC\agentskill.invalid\share\file.txt",
+        r"\\.\pipe\agentskill",
+    ] {
+        // Elsewhere, a backslash is a sign like any other in the name of a file.
+        assert_eq!(
+            is_on_this_machine(Path::new(path)),
+            !cfg!(windows),
+            "{path}"
+        );
+
+        if cfg!(windows) || path.starts_with('/') {
+            assert_eq!(locate(&root, &root.join(path)), Place::Outside, "{path}");
+        }
+    }
+
+    // Asking the network for a name takes seconds.
+    assert!(start.elapsed().as_millis() < 1_000);
+    assert!(is_on_this_machine(&root));
+    assert!(is_on_this_machine(Path::new("C:/folder")));
+    assert!(is_on_this_machine(Path::new("folder/file.txt")));
+}
