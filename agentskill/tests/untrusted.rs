@@ -323,3 +323,60 @@ fn a_repository_that_shares_its_objects_has_no_false_errors() {
 
     assert!(!answer(source.path(), "validate").contains("unchecked_paths"));
 }
+
+/// GitHub's checkout keeps its token outside the repository, whose settings include that file.
+#[test]
+fn a_repository_that_a_github_workflow_checked_out_keeps_its_history() {
+    let folder = repository("Read `docs/guide.md`.");
+    let runner = tempdir().unwrap();
+    let credentials = runner.path().join("git-credentials-deeb3cd7-cd7a.config");
+
+    let git = |arguments: &[&str]| {
+        let status = Command::new("git")
+            .current_dir(folder.path())
+            .args(["-c", "user.name=One", "-c", "user.email=one@example.com"])
+            .args(arguments)
+            .status()
+            .unwrap();
+
+        assert!(status.success());
+    };
+
+    fs::write(&credentials, "[http]\n\textraHeader = made up\n").unwrap();
+    git(&["init", "--quiet"]);
+    git(&["add", "."]);
+    git(&[
+        "commit",
+        "--quiet",
+        "--no-gpg-sign",
+        "-m",
+        "docs: add a guide",
+    ]);
+
+    let condition = format!(
+        "includeIf.gitdir:{}/.git.path",
+        folder.path().canonicalize().unwrap().display()
+    );
+
+    git(&["config", &condition, credentials.to_str().unwrap()]);
+
+    git(&[
+        "config",
+        "includeIf.gitdir:/github/workspace/.git.path",
+        "/github/runner_temp/git-credentials-deeb3cd7-cd7a.config",
+    ]);
+
+    let history = |runner: &Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_agentskill"))
+            .arg("git")
+            .arg(folder.path())
+            .env("RUNNER_TEMP", runner)
+            .output()
+            .unwrap();
+
+        String::from_utf8(output.stdout).unwrap()
+    };
+
+    assert!(history(runner.path()).contains("docs: add a guide"));
+    assert!(history(Path::new("/made-up")).contains("not a git repository"));
+}

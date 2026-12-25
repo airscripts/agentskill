@@ -44,6 +44,10 @@ const EXCLUDES_SETTING: &str = r"^core\.excludesfile$";
 // Settings of the repository that name another place for its data.
 const PLACE_SETTINGS: &str = r"^(include(if\..*)?\.path|extensions\.refstorage|core\.worktree)$";
 
+// The folder for temporary files of a GitHub workflow, by its variable and as a container sees it.
+const RUNNER_FOLDER: &str = "RUNNER_TEMP";
+const RUNNER_FOLDER_IN_CONTAINERS: &str = "/github/runner_temp";
+
 // Where a caller such as a hook tells Git which repository to use, instead of the scanned one.
 const PLACE_VARIABLES: &[&str] = &[
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
@@ -587,7 +591,12 @@ fn has_own_settings(top: &Path, git_dir: &Path, common_dir: &Path) -> bool {
 
             match locate(home, &file.with_file_name(value)) {
                 Place::Missing => true,
-                Place::Outside => false,
+
+                Place::Outside => {
+                    let folder = std::env::var_os(RUNNER_FOLDER).map(PathBuf::from);
+
+                    is_runner_file(Path::new(value), folder.as_deref())
+                }
 
                 Place::Inside(included) => {
                     included.is_file()
@@ -596,6 +605,33 @@ fn has_own_settings(top: &Path, git_dir: &Path, common_dir: &Path) -> bool {
             }
         })
     })
+}
+
+/// Whether this is the file in which GitHub's checkout keeps the token of a workflow run.
+///
+/// It includes that file in the settings of each repository that it checks out, so refusing it
+/// would leave Agentskill without Git in every workflow. The caller names the folder and not the
+/// repository, and the name fits nothing else, so it tells nothing about the machine.
+fn is_runner_file(path: &Path, folder: Option<&Path>) -> bool {
+    let is_credentials = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("git-credentials-"))
+        .and_then(|name| name.strip_suffix(".config"))
+        .is_some_and(|id| {
+            !id.is_empty()
+                && id
+                    .chars()
+                    .all(|letter| letter.is_ascii_hexdigit() || letter == '-')
+        });
+
+    let folders = [folder, Some(Path::new(RUNNER_FOLDER_IN_CONTAINERS))];
+
+    is_credentials
+        && folders
+            .into_iter()
+            .flatten()
+            .any(|folder| folder.is_absolute() && path.parent() == Some(folder))
 }
 
 /// The names and values of the settings in one file that name another place.
@@ -805,6 +841,35 @@ mod tests {
             filters.into_iter().collect::<Vec<_>>(),
             ["planted", "with.dots=and.more"]
         );
+    }
+
+    #[test]
+    fn only_the_file_of_the_checkout_in_a_workflow_is_one_of_the_runner() {
+        let folder = std::env::temp_dir();
+        let name = "git-credentials-deeb3cd7-cd7a-432a-a2ee-745b46404f3e.config";
+        let is_runner = |path: PathBuf| is_runner_file(&path, Some(&folder));
+
+        assert!(is_runner(folder.join(name)));
+        assert!(!is_runner_file(&folder.join(name), None));
+        assert!(!is_runner_file(Path::new(name), Some(Path::new(""))));
+
+        for other in [
+            "settings",
+            "git-credentials-.config",
+            "git-credentials-made up.config",
+            "../git-credentials-deeb3cd7.config",
+            "below/git-credentials-deeb3cd7.config",
+        ] {
+            assert!(!is_runner(folder.join(other)), "{other}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_container_of_a_workflow_sees_the_same_file_elsewhere() {
+        let path = "/github/runner_temp/git-credentials-deeb3cd7.config";
+
+        assert!(is_runner_file(Path::new(path), None));
     }
 
     #[test]
