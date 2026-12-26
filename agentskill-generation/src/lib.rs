@@ -1,16 +1,25 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use agentskill_analyzers::run_evidence;
 use agentskill_core::config::{RepositoryConfig, SignatureMode, load as load_config};
 use agentskill_core::document::{normalize_section_name, parse};
 use agentskill_core::error::{AgentskillError, Result, validate_repo};
-use agentskill_core::fs::{MAX_FILE_BYTES, read_repo_text};
+use agentskill_core::language::language_by_id;
 use serde_json::{Value, json};
 
+mod commands;
+mod markdown;
+mod paths;
 mod signature;
 
 pub use signature::reconcile_signature;
+
+use markdown::Parts;
+use paths::Repository;
 
 const OPERATIONAL_TOKEN_TARGET: usize = 1_000;
 const OPERATIONAL_TOKEN_HARD_LIMIT: usize = 1_500;
@@ -53,14 +62,6 @@ const PROVENANCE_FIELDS: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-const FACT_PREFIXES: &[&str] = &[
-    "architecture.",
-    "configuration.",
-    "language.",
-    "test.",
-    "tool.",
-];
-
 /// Validates the repository's LLM-authored AGENTS documents without writing.
 pub fn validate(repo: &str) -> Result<Value> {
     validate_with_mode(repo, SignatureMode::Auto)
@@ -77,44 +78,27 @@ pub fn validate_with_mode_and_scopes(
     mode: SignatureMode,
     selected: Option<&[String]>,
 ) -> Result<Value> {
-    let mut report = validate_root_with_mode(repo, mode)?;
-    append_scoped_validation(&mut report, repo, mode, selected)?;
-    Ok(report)
-}
-
-fn validate_root_with_mode(repo: &str, mode: SignatureMode) -> Result<Value> {
-    let root = validate_repo(repo)?;
-    let configuration = load_config(&root);
-    let operational = root.join("AGENTS.md");
-    let reference = root.join("AGENTS.reference.md");
-    let evidence = reference
-        .is_file()
-        .then(|| run_evidence(root.to_string_lossy().as_ref(), None))
-        .transpose()?;
-
-    let mut errors = Vec::new();
-    let mut warnings = Vec::new();
+    let checks = Checks::new(repo, mode)?;
     let mut findings = Vec::new();
 
-    if !configuration.valid {
-        let message = configuration
-            .error
-            .as_deref()
-            .unwrap_or("invalid agentskill.toml");
-        errors.push(format!("agentskill.toml: {message}"));
+    if !checks.configuration.valid {
         findings.push(finding(
             "invalid_configuration",
             "error",
             "agentskill.toml",
-            message,
+            checks.configuration_error(),
             None,
         ));
     }
 
-    let signature_enabled = configuration.resolved_signature(mode);
+    let root = checks.root();
+    let operational = root.join("AGENTS.md");
+    let reference = root.join("AGENTS.reference.md");
 
-    if !operational.is_file() {
-        errors.push("AGENTS.md not found".to_string());
+    if checks.repository.has_document(&operational) {
+        findings.extend(checks.structure_findings(&operational)?);
+        findings.extend(checks.current_findings(&operational)?);
+    } else {
         findings.push(finding(
             "missing_document",
             "error",
@@ -122,129 +106,62 @@ fn validate_root_with_mode(repo: &str, mode: SignatureMode) -> Result<Value> {
             "AGENTS.md not found",
             None,
         ));
-    } else {
-        validate_markdown(
-            &root,
-            &operational,
-            true,
-            signature_enabled,
-            &mut errors,
-            &mut warnings,
-            &mut findings,
-        )?;
-
-        let content = read_document(&root, &operational)?;
-        let tokens = approximate_tokens(&content);
-
-        if tokens > OPERATIONAL_TOKEN_HARD_LIMIT {
-            let message = format!(
-                "AGENTS.md is approximately {tokens} tokens; hard limit is {OPERATIONAL_TOKEN_HARD_LIMIT}"
-            );
-
-            errors.push(message.clone());
-            findings.push(finding(
-                "operational_token_limit",
-                "error",
-                "AGENTS.md",
-                &message,
-                None,
-            ));
-        } else if tokens > OPERATIONAL_TOKEN_TARGET {
-            let message = format!(
-                "AGENTS.md is approximately {tokens} tokens; target is {OPERATIONAL_TOKEN_TARGET}"
-            );
-
-            warnings.push(message.clone());
-            findings.push(finding(
-                "operational_token_target",
-                "warning",
-                "AGENTS.md",
-                &message,
-                None,
-            ));
-        }
-
-        if content.contains("AGENTS.reference.md") && !reference.is_file() {
-            let message = "AGENTS.md references missing AGENTS.reference.md";
-            errors.push(message.into());
-
-            findings.push(finding(
-                "missing_reference_document",
-                "error",
-                "AGENTS.md",
-                message,
-                Some("AGENTS.reference.md"),
-            ));
-        }
     }
 
-    if reference.is_file() {
-        validate_markdown(
-            &root,
-            &reference,
-            false,
-            signature_enabled,
-            &mut errors,
-            &mut warnings,
-            &mut findings,
-        )?;
-
-        validate_provenance(&root, &reference, &mut errors, &mut findings)?;
+    if checks.repository.has_document(&reference) {
+        findings.extend(checks.structure_findings(&reference)?);
+        findings.extend(checks.current_findings(&reference)?);
     }
 
-    for path in [&operational, &reference]
-        .into_iter()
-        .filter(|path| path.is_file())
-    {
-        let content = read_document(&root, path)?;
-        let display = display_path(&root, path);
+    let mut validated = Vec::new();
 
-        if let Some(evidence) = evidence.as_ref() {
-            for issue in guidance_issues(&content, evidence) {
-                let message = format!("{}: {}", display.display(), issue.message);
-                match issue.severity {
-                    "error" => errors.push(message),
-                    _ => warnings.push(message),
+    let scopes = checks.scoped_findings(repo, selected, &mut findings, |document, findings| {
+        findings.extend(checks.structure_findings(document)?);
+        findings.extend(checks.current_findings(document)?);
+
+        if document.ends_with("AGENTS.md") {
+            validated.push(checks.display(document.parent().unwrap_or(root)));
+        }
+
+        Ok(())
+    })?;
+
+    let messages = |severity: &str| {
+        findings
+            .iter()
+            .filter(|finding| finding["severity"] == severity)
+            .map(|finding| {
+                let document = finding["document"].as_str().unwrap_or_default();
+                let message = finding["message"].as_str().unwrap_or_default();
+
+                if message.starts_with(document) {
+                    message.to_string()
+                } else {
+                    format!("{document}: {message}")
                 }
+            })
+            .collect::<Vec<_>>()
+    };
 
-                findings.push(finding(
-                    issue.kind,
-                    issue.severity,
-                    &display.to_string_lossy(),
-                    &issue.message,
-                    Some(&issue.fact),
-                ));
-            }
-        }
-
-        for issue in command_issues(&root, &content) {
-            let message = format!("{}: {}", display.display(), issue.message);
-            warnings.push(message);
-
-            findings.push(finding(
-                issue.kind,
-                issue.severity,
-                &display.to_string_lossy(),
-                &issue.message,
-                Some(&issue.fact),
-            ));
-        }
-    }
+    let errors = messages("error");
+    let warnings = messages("warning");
 
     Ok(json!({
         "valid": errors.is_empty(),
         "errors": errors,
         "warnings": warnings,
         "findings": findings,
-        "configuration": configuration_value(&configuration, mode),
+        "configuration": configuration_value(&checks.configuration, mode),
         "files": {
-            "operational": operational.strip_prefix(&root).unwrap_or(&operational),
-            "reference": reference.is_file().then(|| reference.strip_prefix(&root).unwrap_or(&reference)),
-        }
+            "operational": "AGENTS.md",
+            "reference": checks.repository.has_document(&reference).then_some("AGENTS.reference.md"),
+        },
+        "scopes": scopes,
+        "validated_scopes": validated,
     }))
 }
 
-/// Reports broken local references and the current evidence revision without writing.
+/// Reports what the repository no longer supports, without writing.
 pub fn drift(repo: &str) -> Result<Value> {
     drift_with_mode(repo, SignatureMode::Auto)
 }
@@ -260,136 +177,57 @@ pub fn drift_with_mode_and_scopes(
     mode: SignatureMode,
     selected: Option<&[String]>,
 ) -> Result<Value> {
-    let mut report = drift_root_with_mode(repo, mode)?;
-    append_scoped_drift(&mut report, repo, mode, selected)?;
-    Ok(report)
-}
+    let checks = Checks::new(repo, mode)?;
 
-fn drift_root_with_mode(repo: &str, mode: SignatureMode) -> Result<Value> {
-    let root = validate_repo(repo)?;
-    let configuration = load_config(&root);
-
-    if !configuration.valid {
+    if !checks.configuration.valid {
         return Err(AgentskillError::InvalidArgument(
-            configuration
-                .error
-                .unwrap_or_else(|| "invalid agentskill.toml".into()),
+            checks.configuration_error().into(),
         ));
     }
 
+    let root = checks.root();
     let operational = root.join("AGENTS.md");
-    if !operational.is_file() {
+    let reference = root.join("AGENTS.reference.md");
+
+    if !checks.repository.has_document(&operational) {
         return Err(AgentskillError::InvalidPath("AGENTS.md not found".into()));
     }
 
-    let evidence = run_evidence(root.to_string_lossy().as_ref(), None)?;
+    let mut issues = checks.current_findings(&operational)?;
+    let mut referenced = checks.referenced_paths(&operational)?;
 
-    let mut issues = Vec::new();
-    let mut referenced = BTreeSet::new();
-    let signature_enabled = configuration.resolved_signature(mode);
-
-    let documents = [operational, root.join("AGENTS.reference.md")];
-    for document in documents.iter().filter(|path| path.is_file()) {
-        let content = read_document(&root, document)?;
-        let display = display_path(&root, document);
-
-        for issue in guidance_issues(&content, &evidence) {
-            issues.push(json!({
-                "kind": issue.kind,
-                "severity": issue.severity,
-                "document": display,
-                "fact": issue.fact,
-                "message": issue.message,
-            }));
-        }
-
-        for issue in command_issues(&root, &content) {
-            issues.push(json!({
-                "kind": issue.kind,
-                "severity": issue.severity,
-                "document": display,
-                "command": issue.fact,
-                "message": issue.message,
-            }));
-        }
-
-        for issue in signature::issues(&content, signature_enabled) {
-            issues.push(json!({
-                "kind": issue.kind(),
-                "severity": "error",
-                "document": display,
-                "message": issue.message(),
-            }));
-        }
-
-        for path in referenced_paths(&content) {
-            referenced.insert(path.clone());
-            if path != "." && !is_optional_reference(&root, &path) && !root.join(&path).exists() {
-                issues.push(json!({
-                    "kind": "missing_path",
-                    "severity": "error",
-                    "document": display_path(&root, document),
-                    "path": path,
-                    "message": "referenced path does not exist",
-                }));
-            }
-        }
-
-        if document.file_name().and_then(|name| name.to_str()) == Some("AGENTS.reference.md") {
-            for issue in provenance_issues(&content) {
-                issues.push(json!({
-                    "kind": issue.kind,
-                    "severity": "error",
-                    "document": display,
-                    "fact": issue.fact,
-                    "message": issue.message,
-                }));
-            }
-        }
+    if checks.repository.has_document(&reference) {
+        issues.extend(checks.current_findings(&reference)?);
+        issues.extend(checks.provenance_drift(&reference)?);
+        referenced.extend(checks.referenced_paths(&reference)?);
     }
 
-    let reference = root.join("AGENTS.reference.md");
-    let mut reference_version = None;
-    let mut reference_revision = None;
+    let mut managed = Vec::new();
 
-    if reference.is_file() {
-        let reference_content = read_document(&root, &reference)?;
-        reference_version = provenance_field(&reference_content, "agentskill version:");
-        reference_revision = provenance_field(&reference_content, "repository revision:");
+    let scopes = checks.scoped_findings(repo, selected, &mut issues, |document, issues| {
+        issues.extend(checks.current_findings(document)?);
 
-        if let Some(version) = reference_version.as_deref()
-            && Some(version) != evidence["agentskill_version"].as_str()
-        {
-            issues.push(json!({
-                "kind": "stale_version",
-                "severity": "warning",
-                "document": "AGENTS.reference.md",
-                "fact": "agentskill.version",
-                "message": format!(
-                    "reference was generated with Agentskill version {version}, current version is {}",
-                    evidence["agentskill_version"].as_str().unwrap_or("unknown")
-                ),
-            }));
+        if document.ends_with("AGENTS.md") {
+            managed.push(checks.display(document.parent().unwrap_or(root)));
+        } else {
+            issues.extend(checks.provenance_drift(document)?);
         }
 
-        if let Some(revision) = reference_revision.as_deref()
-            && let Some(current) = evidence["repository"]["revision"].as_str()
-            && revision != current
-        {
-            issues.push(json!({
-                "kind": "changed_revision",
-                "severity": "info",
-                "document": "AGENTS.reference.md",
-                "fact": "repository.revision",
-                "message": format!(concat!(
-                    "reference revision {} differs from current repository revision; ",
-                    "refresh provenance when guidance changes"
-                ), revision),
-            }));
-        }
-    }
+        Ok(())
+    })?;
 
-    let stale = issues.iter().any(|issue| issue["severity"] != "info");
+    let provenance = |label| -> Result<Option<String>> {
+        Ok(if checks.repository.has_document(&reference) {
+            provenance_field(&checks.repository.read(&reference)?, label)
+        } else {
+            None
+        })
+    };
+
+    let evidence = checks.evidence()?;
+    let reference_version = provenance("agentskill version:")?;
+    let reference_revision = provenance("repository revision:")?;
+
     let revision_changed = reference_revision
         .as_deref()
         .zip(evidence["repository"]["revision"].as_str())
@@ -397,377 +235,405 @@ fn drift_root_with_mode(repo: &str, mode: SignatureMode) -> Result<Value> {
 
     Ok(json!({
         "analysis_complete": true,
-        "stale": stale,
+        "stale": issues.iter().any(|issue| issue["severity"] != "info"),
         "issues": issues,
-        "configuration": configuration_value(&configuration, mode),
+        "configuration": configuration_value(&checks.configuration, mode),
         "agentskill_version": evidence["agentskill_version"],
         "repository_revision": evidence["repository"]["revision"],
         "reference_version": reference_version,
         "reference_revision": reference_revision,
         "revision_changed": revision_changed,
         "referenced_paths": referenced,
+        "scopes": scopes,
+        "managed_scopes": managed,
     }))
 }
 
-fn append_scoped_validation(
-    report: &mut Value,
-    repo: &str,
-    mode: SignatureMode,
-    selected: Option<&[String]>,
-) -> Result<()> {
-    let root = validate_repo(repo)?;
-    let scopes = agentskill_analyzers::run_scopes(repo, selected)?;
-    let all_scopes = selected
-        .is_some()
-        .then(|| agentskill_analyzers::run_scopes(repo, None))
-        .transpose()?
-        .unwrap_or_else(|| scopes.clone());
-
-    report["scopes"] = scopes["scopes"].clone();
-
-    let mut errors = report["errors"]
-        .take()
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(str::to_string)
-        .collect::<Vec<_>>();
-
-    let mut warnings = report["warnings"]
-        .take()
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(str::to_string)
-        .collect::<Vec<_>>();
-
-    let mut findings = report["findings"]
-        .take()
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-
-    let configured_signature = load_config(&root).resolved_signature(mode);
-    let mut validated = Vec::new();
-
-    for scope in scopes["scopes"].as_array().into_iter().flatten() {
-        let path = scope["path"].as_str().unwrap_or(".");
-        if path == "." {
-            continue;
-        }
-
-        let scope_root = root.join(path);
-        let operational = scope_root.join("AGENTS.md");
-        let reference = scope_root.join("AGENTS.reference.md");
-        if !operational.is_file() {
-            findings.push(finding(
-                "missing_scoped_document",
-                "info",
-                path,
-                "scope candidate has no AGENTS.md; creation is explicit",
-                Some(path),
-            ));
-            continue;
-        }
-
-        let content = read_document(&root, &operational)?;
-        let canonical = has_scope_metadata(&content);
-        if !canonical {
-            warnings.push(format!(
-                "{path}/AGENTS.md is a legacy scoped document and needs review"
-            ));
-
-            findings.push(finding(
-                "legacy_scoped_document",
-                "warning",
-                path,
-                "scoped document lacks managed ## Scope metadata; review before adoption",
-                Some(path),
-            ));
-
-            continue;
-        }
-
-        let parent = scope["parent"].as_str().unwrap_or(".");
-        for issue in scope_metadata_issues(&content, path, parent) {
-            errors.push(format!("{path}/AGENTS.md: {issue}"));
-            findings.push(finding(
-                "invalid_scope_metadata",
-                "error",
-                path,
-                &issue,
-                Some(path),
-            ));
-        }
-
-        validate_markdown(
-            &scope_root,
-            &operational,
-            true,
-            configured_signature,
-            &mut errors,
-            &mut warnings,
-            &mut findings,
-        )?;
-
-        let tokens = approximate_tokens(&content);
-        if tokens > OPERATIONAL_TOKEN_HARD_LIMIT {
-            let message = format!(
-                "{path}/AGENTS.md is approximately {tokens} tokens; hard limit is {OPERATIONAL_TOKEN_HARD_LIMIT}"
-            );
-
-            errors.push(message.clone());
-            findings.push(finding(
-                "operational_token_limit",
-                "error",
-                path,
-                &message,
-                None,
-            ));
-        } else if tokens > OPERATIONAL_TOKEN_TARGET {
-            let message = format!(
-                "{path}/AGENTS.md is approximately {tokens} tokens; target is {OPERATIONAL_TOKEN_TARGET}"
-            );
-
-            warnings.push(message.clone());
-            findings.push(finding(
-                "operational_token_target",
-                "warning",
-                path,
-                &message,
-                None,
-            ));
-        }
-
-        if content.contains("AGENTS.reference.md") && !reference.is_file() {
-            let message = format!("{path}/AGENTS.md references missing AGENTS.reference.md");
-            errors.push(message.clone());
-
-            findings.push(finding(
-                "missing_reference_document",
-                "error",
-                path,
-                &message,
-                Some("AGENTS.reference.md"),
-            ));
-        }
-
-        if reference.is_file() {
-            validate_markdown(
-                &scope_root,
-                &reference,
-                false,
-                configured_signature,
-                &mut errors,
-                &mut warnings,
-                &mut findings,
-            )?;
-            validate_provenance(&scope_root, &reference, &mut errors, &mut findings)?;
-        }
-
-        if reference.is_file() {
-            let evidence = agentskill_analyzers::run_evidence_scoped(
-                repo,
-                None,
-                Some(&[path.to_string()]),
-                Some("standard"),
-            )?;
-
-            for document in [operational, reference]
-                .into_iter()
-                .filter(|document| document.is_file())
-            {
-                let content = read_document(&root, &document)?;
-                let display = display_path(&root, &document);
-                for issue in guidance_issues(&content, &evidence) {
-                    let message = format!("{}: {}", display.display(), issue.message);
-                    match issue.severity {
-                        "error" => errors.push(message),
-                        _ => warnings.push(message),
-                    }
-
-                    findings.push(finding(
-                        issue.kind,
-                        issue.severity,
-                        &display.to_string_lossy(),
-                        &issue.message,
-                        Some(&issue.fact),
-                    ));
-                }
-
-                for issue in command_issues(&scope_root, &content) {
-                    let message = format!("{}: {}", display.display(), issue.message);
-                    warnings.push(message);
-                    findings.push(finding(
-                        issue.kind,
-                        issue.severity,
-                        &display.to_string_lossy(),
-                        &issue.message,
-                        Some(&issue.fact),
-                    ));
-                }
-            }
-        }
-
-        validated.push(path);
-    }
-
-    append_scope_relationship_findings(
-        &root,
-        &scopes["scopes"],
-        &all_scopes["scopes"],
-        &mut warnings,
-        &mut findings,
-    )?;
-
-    report["errors"] = json!(errors);
-    report["warnings"] = json!(warnings);
-    report["findings"] = json!(findings);
-    report["validated_scopes"] = json!(validated);
-    report["valid"] = json!(errors.is_empty());
-    Ok(())
+/// The checks of one repository, which `validate` and `drift` share.
+struct Checks {
+    repository: Repository,
+    configuration: RepositoryConfig,
+    signature_enabled: bool,
+    evidence: OnceCell<Value>,
 }
 
-fn append_scoped_drift(
-    report: &mut Value,
-    repo: &str,
-    mode: SignatureMode,
-    selected: Option<&[String]>,
-) -> Result<()> {
-    let root = validate_repo(repo)?;
-    let scopes = agentskill_analyzers::run_scopes(repo, selected)?;
-    let all_scopes = selected
-        .is_some()
-        .then(|| agentskill_analyzers::run_scopes(repo, None))
-        .transpose()?
-        .unwrap_or_else(|| scopes.clone());
+impl Checks {
+    fn new(repo: &str, mode: SignatureMode) -> Result<Self> {
+        let root = validate_repo(repo)?;
+        let configuration = load_config(&root);
 
-    report["scopes"] = scopes["scopes"].clone();
-    let mut issues = report["issues"]
-        .take()
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-
-    let signature_enabled = load_config(&root).resolved_signature(mode);
-    let current_version = report["agentskill_version"]
-        .as_str()
-        .unwrap_or("unknown")
-        .to_string();
-
-    let current_revision = report["repository_revision"].as_str().map(str::to_string);
-    let mut managed = Vec::new();
-
-    for scope in scopes["scopes"].as_array().into_iter().flatten() {
-        let path = scope["path"].as_str().unwrap_or(".");
-        if path == "." {
-            continue;
-        }
-        let scope_root = root.join(path);
-        let operational = scope_root.join("AGENTS.md");
-        let reference = scope_root.join("AGENTS.reference.md");
-        if !operational.is_file() {
-            issues.push(json!({
-                "kind": "missing_scoped_document",
-                "severity": "info",
-                "document": path,
-                "path": path,
-                "message": "scope candidate has no AGENTS.md; creation is explicit",
-            }));
-            continue;
-        }
-
-        let operational_content = read_document(&root, &operational)?;
-        if !has_scope_metadata(&operational_content) {
-            issues.push(json!({
-                "kind": "legacy_scoped_document",
-                "severity": "warning",
-                "document": path,
-                "path": path,
-                "message": "scoped document lacks managed ## Scope metadata; review before adoption",
-            }));
-            continue;
-        }
-
-        let evidence = agentskill_analyzers::run_evidence_scoped(
-            repo,
-            None,
-            Some(&[path.to_string()]),
-            Some("standard"),
-        )?;
-        for document in [operational, reference]
-            .into_iter()
-            .filter(|document| document.is_file())
-        {
-            let content = read_document(&root, &document)?;
-            let display = display_path(&root, &document);
-            for issue in guidance_issues(&content, &evidence) {
-                issues.push(json!({
-                    "kind": issue.kind,
-                    "severity": issue.severity,
-                    "document": display,
-                    "fact": issue.fact,
-                    "message": issue.message,
-                }));
-            }
-
-            for issue in command_issues(&scope_root, &content) {
-                issues.push(json!({
-                    "kind": issue.kind,
-                    "severity": issue.severity,
-                    "document": display,
-                    "command": issue.fact,
-                    "message": issue.message,
-                }));
-            }
-
-            for issue in signature::issues(&content, signature_enabled) {
-                issues.push(json!({
-                    "kind": issue.kind(),
-                    "severity": "error",
-                    "document": display,
-                    "message": issue.message(),
-                }));
-            }
-
-            if document.file_name().and_then(|name| name.to_str()) == Some("AGENTS.reference.md") {
-                let version = provenance_field(&content, "agentskill version:");
-                if version.as_deref() != Some(current_version.as_str()) {
-                    issues.push(json!({
-                        "kind": "stale_version",
-                        "severity": "warning",
-                        "document": display,
-                        "fact": "agentskill.version",
-                        "message": format!("reference was generated with Agentskill version {}, current version is {current_version}", version.unwrap_or_else(|| "unknown".into())),
-                    }));
-                }
-
-                if let Some(revision) = provenance_field(&content, "repository revision:")
-                    && Some(revision.as_str()) != current_revision.as_deref()
-                {
-                    issues.push(json!({
-                        "kind": "changed_revision",
-                        "severity": "info",
-                        "document": display,
-                        "fact": "repository.revision",
-                        "message": "reference revision differs from current repository revision; refresh provenance when guidance changes",
-                    }));
-                }
-            }
-        }
-
-        managed.push(path);
+        Ok(Self {
+            signature_enabled: configuration.resolved_signature(mode),
+            repository: Repository::new(&root),
+            configuration,
+            evidence: OnceCell::new(),
+        })
     }
 
-    append_scope_drift_relationships(&root, &scopes["scopes"], &all_scopes["scopes"], &mut issues)?;
+    fn root(&self) -> &Path {
+        self.repository.root()
+    }
 
-    let stale = issues.iter().any(|issue| issue["severity"] != "info");
-    report["issues"] = json!(issues);
-    report["managed_scopes"] = json!(managed);
-    report["stale"] = json!(stale);
-    Ok(())
+    fn configuration_error(&self) -> &str {
+        self.configuration
+            .error
+            .as_deref()
+            .unwrap_or("invalid agentskill.toml")
+    }
+
+    /// The facts are those of the whole repository, so one run serves every scope.
+    fn evidence(&self) -> Result<&Value> {
+        if self.evidence.get().is_none() {
+            let evidence = run_evidence(self.root().to_string_lossy().as_ref(), None)?;
+            let _ = self.evidence.set(evidence);
+        }
+
+        Ok(self.evidence.get().unwrap_or(&Value::Null))
+    }
+
+    /// The path of a file or folder from the root, with slashes on every system.
+    fn display(&self, path: &Path) -> String {
+        path.strip_prefix(self.root())
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/")
+    }
+
+    fn referenced_paths(&self, document: &Path) -> Result<BTreeSet<String>> {
+        let parts = markdown::parts(&self.repository.read(document)?);
+        let folder = document.parent().unwrap_or(self.root());
+
+        Ok(paths::referenced(&self.repository, folder, &parts)
+            .into_iter()
+            .collect())
+    }
+
+    /// What can become wrong while a document stays the same.
+    fn current_findings(&self, document: &Path) -> Result<Vec<Value>> {
+        let content = self.repository.read(document)?;
+        let parts = markdown::parts(&content);
+        let display = self.display(document);
+        let folder = document.parent().unwrap_or(self.root());
+        let is_operational = document.ends_with("AGENTS.md");
+        let mut findings = Vec::new();
+
+        let mut add = |kind: &str, severity: &str, message: &str, subject: Option<&str>| {
+            findings.push(finding(kind, severity, &display, message, subject));
+        };
+
+        // A nested document can name the reference at the root.
+        let misses_reference = is_operational
+            && content.contains("AGENTS.reference.md")
+            && !self
+                .repository
+                .has_document(&folder.join("AGENTS.reference.md"))
+            && !self
+                .repository
+                .has_document(&self.root().join("AGENTS.reference.md"));
+
+        if misses_reference {
+            add(
+                "missing_reference_document",
+                "error",
+                "AGENTS.md references missing AGENTS.reference.md",
+                Some("AGENTS.reference.md"),
+            );
+        }
+
+        for path in paths::missing(&self.repository, folder, &parts) {
+            // A link to it is one mistake, not two.
+            if !(misses_reference && path == "AGENTS.reference.md") {
+                let message = format!("referenced path does not exist: {path}");
+
+                add("missing_path", "error", &message, Some(&path));
+            }
+        }
+
+        if let Some(reason) = self.repository.take_unchecked_reason() {
+            add("unchecked_paths", "info", reason, None);
+        }
+
+        let facts = self.referenced_facts(&parts);
+
+        if !facts.is_empty() {
+            for issue in fact_issues(facts, self.evidence()?) {
+                add(
+                    issue.kind,
+                    issue.severity,
+                    &issue.message,
+                    Some(&issue.fact),
+                );
+            }
+        }
+
+        for command in commands::unsupported(&self.repository, folder, &parts) {
+            add(
+                "unverified_command",
+                "warning",
+                "command has no matching repository support",
+                Some(&command),
+            );
+        }
+
+        for issue in signature::issues(&content, self.signature_enabled) {
+            add(issue.kind(), "error", issue.message(), None);
+        }
+
+        if !is_operational {
+            for issue in provenance_issues(&content) {
+                add(issue.kind, "error", issue.message, Some(issue.fact));
+            }
+        }
+
+        Ok(findings)
+    }
+
+    /// What only a change of the document itself makes wrong.
+    fn structure_findings(&self, document: &Path) -> Result<Vec<Value>> {
+        let content = self.repository.read(document)?;
+        let display = self.display(document);
+        let is_operational = document.ends_with("AGENTS.md");
+        let sections = parse(&content).sections;
+        let mut headings = BTreeSet::new();
+        let mut findings = Vec::new();
+
+        let mut add = |kind: &str, severity: &str, message: &str, subject: Option<&str>| {
+            findings.push(finding(kind, severity, &display, message, subject));
+        };
+
+        for section in &sections {
+            let key = normalize_section_name(&section.heading);
+
+            if !headings.insert(key.clone()) {
+                let message = format!("duplicate heading {key:?}");
+
+                add("duplicate_heading", "error", &message, None);
+            }
+        }
+
+        let free_regions = sections
+            .iter()
+            .filter(|section| {
+                section.level == 2 && normalize_section_name(&section.heading) == "free region"
+            })
+            .count();
+
+        if is_operational && free_regions == 0 {
+            add(
+                "missing_free_region",
+                "error",
+                "missing required ## Free Region section",
+                Some("Free Region"),
+            );
+        } else if free_regions > 1 {
+            add(
+                "duplicate_free_region",
+                "error",
+                "duplicate ## Free Region sections",
+                Some("Free Region"),
+            );
+        }
+
+        if is_operational
+            && self
+                .repository
+                .has_document(&document.with_file_name("AGENTS.reference.md"))
+            && !content.contains("AGENTS.reference.md")
+        {
+            add(
+                "unreferenced_reference_document",
+                "error",
+                "AGENTS.md must reference local AGENTS.reference.md when it exists",
+                Some("AGENTS.reference.md"),
+            );
+        }
+
+        if !content.ends_with('\n') {
+            add(
+                "missing_trailing_newline",
+                "warning",
+                "missing trailing newline",
+                None,
+            );
+        }
+
+        let tokens = approximate_tokens(&content);
+
+        if is_operational && tokens > OPERATIONAL_TOKEN_HARD_LIMIT {
+            let message = format!(
+                "{display} is approximately {tokens} tokens; hard limit is {OPERATIONAL_TOKEN_HARD_LIMIT}"
+            );
+
+            add("operational_token_limit", "error", &message, None);
+        } else if is_operational && tokens > OPERATIONAL_TOKEN_TARGET {
+            let message = format!(
+                "{display} is approximately {tokens} tokens; target is {OPERATIONAL_TOKEN_TARGET}"
+            );
+
+            add("operational_token_target", "warning", &message, None);
+        }
+
+        Ok(findings)
+    }
+
+    /// Whether a reference comes from this program and this commit.
+    fn provenance_drift(&self, reference: &Path) -> Result<Vec<Value>> {
+        let content = self.repository.read(reference)?;
+        let display = self.display(reference);
+        let evidence = self.evidence()?;
+        let mut findings = Vec::new();
+
+        if let Some(version) = provenance_field(&content, "agentskill version:")
+            && Some(version.as_str()) != evidence["agentskill_version"].as_str()
+        {
+            let current = evidence["agentskill_version"].as_str().unwrap_or("unknown");
+
+            let message = format!(
+                "reference was generated with Agentskill version {version}, current version is {current}"
+            );
+
+            findings.push(finding(
+                "stale_version",
+                "warning",
+                &display,
+                &message,
+                Some("agentskill.version"),
+            ));
+        }
+
+        if let Some(revision) = provenance_field(&content, "repository revision:")
+            && let Some(current) = evidence["repository"]["revision"].as_str()
+            && revision != current
+        {
+            let message = format!(
+                "reference revision {revision} differs from current repository revision; refresh provenance when guidance changes"
+            );
+
+            findings.push(finding(
+                "changed_revision",
+                "info",
+                &display,
+                &message,
+                Some("repository.revision"),
+            ));
+        }
+
+        Ok(findings)
+    }
+
+    /// Runs a check on every document of the selected scopes, and compares their rules.
+    fn scoped_findings(
+        &self,
+        repo: &str,
+        selected: Option<&[String]>,
+        findings: &mut Vec<Value>,
+        mut check: impl FnMut(&Path, &mut Vec<Value>) -> Result<()>,
+    ) -> Result<Value> {
+        let scopes = agentskill_analyzers::run_scopes(repo, selected)?;
+
+        for scope in scopes["scopes"].as_array().into_iter().flatten() {
+            let path = scope["path"].as_str().unwrap_or(".");
+
+            if path == "." {
+                continue;
+            }
+
+            let folder = self.root().join(path);
+            let operational = folder.join("AGENTS.md");
+            let reference = folder.join("AGENTS.reference.md");
+
+            if !self.repository.has_document(&operational) {
+                findings.push(finding(
+                    "missing_scoped_document",
+                    "info",
+                    path,
+                    "scope candidate has no AGENTS.md; creation is explicit",
+                    Some(path),
+                ));
+
+                continue;
+            }
+
+            let content = self.repository.read(&operational)?;
+
+            if !has_scope_metadata(&content) {
+                findings.push(finding(
+                    "legacy_scoped_document",
+                    "warning",
+                    path,
+                    "scoped document lacks managed ## Scope metadata; review before adoption",
+                    Some(path),
+                ));
+
+                continue;
+            }
+
+            let parent = scope["parent"].as_str().unwrap_or(".");
+
+            for issue in scope_metadata_issues(&content, path, parent) {
+                findings.push(finding(
+                    "invalid_scope_metadata",
+                    "error",
+                    path,
+                    &issue,
+                    Some(path),
+                ));
+            }
+
+            check(&operational, findings)?;
+
+            if self.repository.has_document(&reference) {
+                check(&reference, findings)?;
+            }
+        }
+
+        let all_scopes = if selected.is_some() {
+            agentskill_analyzers::run_scopes(repo, None)?
+        } else {
+            scopes.clone()
+        };
+
+        findings.extend(relationship_findings(
+            &self.repository,
+            &scopes["scopes"],
+            &all_scopes["scopes"],
+        )?);
+
+        Ok(scopes["scopes"].clone())
+    }
+
+    /// The identifiers of facts that a document names.
+    fn referenced_facts(&self, parts: &Parts) -> BTreeSet<String> {
+        parts
+            .code
+            .iter()
+            .filter(|code| self.is_fact(code))
+            .cloned()
+            .collect()
+    }
+
+    /// `test.skip`, `language.id`, and `[tool.ruff.lint]` are code of the repository.
+    fn is_fact(&self, code: &str) -> bool {
+        match code.split('.').collect::<Vec<_>>()[..] {
+            ["architecture", "monorepo_boundaries"] | ["configuration", "signature"] => true,
+            ["language", language] => language_by_id(language).is_some(),
+            ["test", "command", number] => number.parse::<usize>().is_ok(),
+            ["test", "representative", language] => is_name(language),
+            ["tool", _, "formatter" | "linter" | "type_checker"] => true,
+            // The same form as a table of a Python project.
+            ["tool", language, kind] => {
+                is_name(language) && is_name(kind) && !self.repository.has_ending("pyproject.toml")
+            }
+            _ => false,
+        }
+    }
+}
+
+fn is_name(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "_-".contains(character))
 }
 
 fn has_scope_metadata(content: &str) -> bool {
@@ -811,13 +677,14 @@ fn scope_metadata_value(body: &str, key: &str) -> Option<String> {
     })
 }
 
-fn append_scope_relationship_findings(
-    root: &Path,
+fn relationship_findings(
+    repository: &Repository,
     scopes: &Value,
     all_scopes: &Value,
-    warnings: &mut Vec<String>,
-    findings: &mut Vec<Value>,
-) -> Result<()> {
+) -> Result<Vec<Value>> {
+    let root = repository.root();
+    let mut findings = Vec::new();
+
     for scope in scopes.as_array().into_iter().flatten() {
         let path = scope["path"].as_str().unwrap_or(".");
         if path == "." || scope["status"] != "managed" {
@@ -825,7 +692,7 @@ fn append_scope_relationship_findings(
         }
 
         let local_path = root.join(path).join("AGENTS.md");
-        let local_rules = managed_rules(&read_document(root, &local_path)?);
+        let local_rules = managed_rules(&repository.read(&local_path)?);
         let Some(ancestor) = scope["resolution"]["ancestors"]
             .as_array()
             .into_iter()
@@ -833,7 +700,7 @@ fn append_scope_relationship_findings(
             .filter_map(Value::as_str)
             .find(|ancestor| {
                 if *ancestor == "." {
-                    root.join("AGENTS.md").is_file()
+                    repository.has_document(&root.join("AGENTS.md"))
                 } else {
                     all_scopes
                         .as_array()
@@ -842,7 +709,7 @@ fn append_scope_relationship_findings(
                         .any(|candidate| {
                             candidate["path"] == *ancestor
                                 && candidate["status"] == "managed"
-                                && root.join(ancestor).join("AGENTS.md").is_file()
+                                && repository.has_document(&root.join(ancestor).join("AGENTS.md"))
                         })
                 }
             })
@@ -856,7 +723,7 @@ fn append_scope_relationship_findings(
             root.join(ancestor).join("AGENTS.md")
         };
 
-        let ancestor_rules = managed_rules(&read_document(root, &ancestor_path)?);
+        let ancestor_rules = managed_rules(&repository.read(&ancestor_path)?);
         for rule in local_rules.intersection(&ancestor_rules) {
             let mut issue = finding(
                 "duplicated_inherited_rule",
@@ -876,7 +743,6 @@ fn append_scope_relationship_findings(
                     let message =
                         format!("managed rule conflicts with inherited guidance from {ancestor}");
 
-                    warnings.push(format!("{path}/AGENTS.md: {message}"));
                     let mut issue = finding(
                         "conflicting_inherited_rule",
                         "warning",
@@ -893,21 +759,8 @@ fn append_scope_relationship_findings(
             }
         }
     }
-    Ok(())
-}
 
-fn append_scope_drift_relationships(
-    root: &Path,
-    scopes: &Value,
-    all_scopes: &Value,
-    issues: &mut Vec<Value>,
-) -> Result<()> {
-    let mut warnings = Vec::new();
-    let mut findings = Vec::new();
-
-    append_scope_relationship_findings(root, scopes, all_scopes, &mut warnings, &mut findings)?;
-    issues.extend(findings);
-    Ok(())
+    Ok(findings)
 }
 
 fn managed_rules(content: &str) -> BTreeSet<String> {
@@ -967,150 +820,6 @@ fn contradictory_rules(left: &str, right: &str) -> bool {
     })
 }
 
-fn validate_markdown(
-    root: &Path,
-    path: &Path,
-    require_free_region: bool,
-    signature_enabled: bool,
-    errors: &mut Vec<String>,
-    warnings: &mut Vec<String>,
-    findings: &mut Vec<Value>,
-) -> Result<()> {
-    let content = read_document(root, path)?;
-    let document = parse(&content);
-    let mut headings = BTreeSet::new();
-
-    for section in &document.sections {
-        let key = normalize_section_name(&section.heading);
-        if !headings.insert(key.clone()) {
-            let message = format!("duplicate heading {key:?}");
-            errors.push(format!("{}: {message}", display_path(root, path).display()));
-            findings.push(finding(
-                "duplicate_heading",
-                "error",
-                &display_path(root, path).to_string_lossy(),
-                &message,
-                None,
-            ));
-        }
-    }
-
-    let free_regions = document
-        .sections
-        .iter()
-        .filter(|section| {
-            section.level == 2 && normalize_section_name(&section.heading) == "free region"
-        })
-        .count();
-
-    if require_free_region && free_regions == 0 {
-        let message = "missing required ## Free Region section";
-        errors.push(format!("{}: {message}", display_path(root, path).display()));
-
-        findings.push(finding(
-            "missing_free_region",
-            "error",
-            &display_path(root, path).to_string_lossy(),
-            message,
-            Some("Free Region"),
-        ));
-    } else if free_regions > 1 {
-        let message = "duplicate ## Free Region sections";
-        errors.push(format!("{}: {message}", display_path(root, path).display()));
-
-        findings.push(finding(
-            "duplicate_free_region",
-            "error",
-            &display_path(root, path).to_string_lossy(),
-            message,
-            Some("Free Region"),
-        ));
-    }
-
-    let is_operational = path.file_name().and_then(|name| name.to_str()) == Some("AGENTS.md");
-    let reference = path.with_file_name("AGENTS.reference.md");
-    if is_operational && reference.is_file() && !content.contains("AGENTS.reference.md") {
-        let message = "AGENTS.md must reference local AGENTS.reference.md when it exists";
-        errors.push(format!("{}: {message}", display_path(root, path).display()));
-
-        findings.push(finding(
-            "unreferenced_reference_document",
-            "error",
-            &display_path(root, path).to_string_lossy(),
-            message,
-            Some("AGENTS.reference.md"),
-        ));
-    }
-
-    for referenced in referenced_paths(&content) {
-        if referenced != "."
-            && !is_optional_reference(root, &referenced)
-            && !root.join(&referenced).exists()
-        {
-            let message = format!("referenced path does not exist: {referenced}");
-            errors.push(format!("{}: {message}", display_path(root, path).display()));
-
-            findings.push(finding(
-                "missing_path",
-                "error",
-                &display_path(root, path).to_string_lossy(),
-                &message,
-                Some(&referenced),
-            ));
-        }
-    }
-
-    for issue in signature::issues(&content, signature_enabled) {
-        let message = issue.message();
-        errors.push(format!("{}: {message}", display_path(root, path).display()));
-
-        findings.push(finding(
-            issue.kind(),
-            "error",
-            &display_path(root, path).to_string_lossy(),
-            message,
-            None,
-        ));
-    }
-
-    if !content.ends_with('\n') {
-        let message = "missing trailing newline";
-        warnings.push(format!("{}: {message}", display_path(root, path).display()));
-
-        findings.push(finding(
-            "missing_trailing_newline",
-            "warning",
-            &display_path(root, path).to_string_lossy(),
-            message,
-            None,
-        ));
-    }
-
-    Ok(())
-}
-
-fn validate_provenance(
-    root: &Path,
-    path: &Path,
-    errors: &mut Vec<String>,
-    findings: &mut Vec<Value>,
-) -> Result<()> {
-    for issue in provenance_issues(&read_document(root, path)?) {
-        let display = display_path(root, path);
-        errors.push(format!("{}: {}", display.display(), issue.message));
-
-        findings.push(finding(
-            issue.kind,
-            "error",
-            &display.to_string_lossy(),
-            issue.message,
-            Some(issue.fact),
-        ));
-    }
-
-    Ok(())
-}
-
 struct ProvenanceIssue {
     kind: &'static str,
     fact: &'static str,
@@ -1160,7 +869,7 @@ struct GuidanceIssue {
     message: String,
 }
 
-fn guidance_issues(content: &str, evidence: &Value) -> Vec<GuidanceIssue> {
+fn fact_issues(facts: BTreeSet<String>, evidence: &Value) -> Vec<GuidanceIssue> {
     let known = evidence["facts"]
         .as_array()
         .into_iter()
@@ -1168,7 +877,7 @@ fn guidance_issues(content: &str, evidence: &Value) -> Vec<GuidanceIssue> {
         .filter_map(|fact| Some((fact["id"].as_str()?, fact["confidence"].as_str()?)))
         .collect::<BTreeMap<_, _>>();
 
-    referenced_fact_ids(content)
+    facts
         .into_iter()
         .filter_map(|fact| match known.get(fact.as_str()) {
             Some(confidence) if matches!(*confidence, "inferred" | "uncertain") => {
@@ -1188,58 +897,6 @@ fn guidance_issues(content: &str, evidence: &Value) -> Vec<GuidanceIssue> {
             }),
         })
         .collect()
-}
-
-fn referenced_fact_ids(content: &str) -> BTreeSet<String> {
-    code_spans(content)
-        .flat_map(str::split_whitespace)
-        .map(|value| value.trim_matches(|character: char| ",;:()[]{}<>".contains(character)))
-        .filter(|value| {
-            FACT_PREFIXES.iter().any(|prefix| value.starts_with(prefix))
-                && value
-                    .chars()
-                    .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
-        })
-        .map(str::to_string)
-        .collect()
-}
-
-fn command_issues(root: &Path, content: &str) -> Vec<GuidanceIssue> {
-    code_spans(content)
-        .map(str::trim)
-        .filter(|command| command.split_whitespace().count() > 1)
-        .filter_map(|command| {
-            let executable = command.split_whitespace().next()?;
-            let supported = match executable {
-                "make" => command
-                    .split_whitespace()
-                    .nth(1)
-                    .is_some_and(|target| make_target_exists(root, target)),
-                "cargo" => root.join("Cargo.toml").is_file(),
-                "agentskill" | "agsk" => root.join("Cargo.toml").is_file(),
-                _ => true,
-            };
-            (!supported).then(|| GuidanceIssue {
-                kind: "unverified_command",
-                severity: "warning",
-                fact: command.to_string(),
-                message: "command has no matching repository support".into(),
-            })
-        })
-        .collect()
-}
-
-fn make_target_exists(root: &Path, target: &str) -> bool {
-    ["Makefile", "makefile", "GNUmakefile"].iter().any(|name| {
-        read_repo_text(root, &root.join(name), MAX_FILE_BYTES)
-            .ok()
-            .is_some_and(|content| {
-                content.lines().any(|line| {
-                    line.split_once(':')
-                        .is_some_and(|(name, _)| name.split_whitespace().any(|name| name == target))
-                })
-            })
-    })
 }
 
 fn configuration_value(configuration: &RepositoryConfig, mode: SignatureMode) -> Value {
@@ -1282,39 +939,6 @@ fn finding(
     Value::Object(value)
 }
 
-fn is_optional_reference(root: &Path, path: &str) -> bool {
-    path == "agentskill.toml" && !root.join(path).exists()
-}
-
-fn read_document(root: &Path, path: &Path) -> Result<String> {
-    Ok(read_repo_text(root, path, MAX_FILE_BYTES)?)
-}
-
-fn referenced_paths(content: &str) -> Vec<String> {
-    code_spans(content)
-        .flat_map(str::split_whitespace)
-        .map(|value| value.trim_matches(|character: char| ",;:()[]{}<>".contains(character)))
-        .filter(|value| {
-            value.contains('/')
-                || value.ends_with(".rs")
-                || value.ends_with(".toml")
-                || value.ends_with(".yml")
-                || value.ends_with(".yaml")
-                || value.ends_with(".md")
-        })
-        .map(|value| value.trim_start_matches("./").to_string())
-        .filter(|value| !value.starts_with("http://") && !value.starts_with("https://"))
-        .collect()
-}
-
-fn code_spans(content: &str) -> impl Iterator<Item = &str> {
-    content.split('`').skip(1).step_by(2)
-}
-
 fn approximate_tokens(content: &str) -> usize {
     content.split_whitespace().count() * 4 / 3
-}
-
-fn display_path(root: &Path, path: &Path) -> PathBuf {
-    path.strip_prefix(root).unwrap_or(path).to_path_buf()
 }

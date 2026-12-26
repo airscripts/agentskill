@@ -245,6 +245,21 @@ fn validates_and_writes_safe_output_paths() {
 }
 
 #[test]
+fn comments_in_blocks_of_code_are_no_headings() {
+    let document = agentskill_core::document::parse(
+        "# One\n\n```bash\n# Install\n```\n\n~~~~\n```\n# Install\n~~~\n~~~~\n\n## Two\n\n```a`b``` text\n\n## Three\n",
+    );
+
+    let headings = document
+        .sections
+        .iter()
+        .map(|section| section.heading.as_str())
+        .collect::<Vec<_>>();
+
+    assert_eq!(headings, ["One", "Two", "Three"]);
+}
+
+#[test]
 fn repository_reads_are_limited_in_size() {
     let directory = tempdir().unwrap();
     let path = directory.path().join("notes.txt");
@@ -311,4 +326,140 @@ fn a_configuration_linked_from_outside_is_invalid_and_not_quoted() {
 
     assert!(!config.valid);
     assert!(!config.error.unwrap().contains("outside-value"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_is_followed_only_up_to_where_it_leaves_the_repository() {
+    use agentskill_core::fs::{Place, locate};
+    use std::os::unix::fs::symlink;
+
+    let outside = tempdir().unwrap();
+    let directory = tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+
+    fs::write(outside.path().join("secret.txt"), "outside").unwrap();
+    fs::create_dir(root.join("nested")).unwrap();
+    fs::write(root.join("nested/inside.txt"), "inside").unwrap();
+
+    symlink(outside.path(), root.join("out")).unwrap();
+    symlink("../..", root.join("nested/above")).unwrap();
+    symlink("/nowhere", root.join("broken-outside")).unwrap();
+    symlink("nested/gone.txt", root.join("broken-inside")).unwrap();
+    symlink("nested/inside.txt", root.join("relative")).unwrap();
+    symlink(root.join("nested"), root.join("absolute")).unwrap();
+    symlink("loop", root.join("loop")).unwrap();
+
+    let inside = || Place::Inside(root.join("nested/inside.txt"));
+
+    for (path, place) in [
+        ("nested/inside.txt", inside()),
+        ("./nested/../nested/inside.txt", inside()),
+        ("relative", inside()),
+        ("absolute/inside.txt", inside()),
+        ("nested/inside.txt/below", Place::Missing),
+        ("nested/gone.txt", Place::Missing),
+        ("broken-inside", Place::Missing),
+        ("loop", Place::Missing),
+        ("..", Place::Outside),
+        ("out/secret.txt", Place::Outside),
+        ("out/gone.txt", Place::Outside),
+        ("broken-outside", Place::Outside),
+        ("nested/above", Place::Outside),
+        ("/etc/passwd", Place::Outside),
+        ("/etc/gone", Place::Outside),
+    ] {
+        assert_eq!(locate(&root, &root.join(path)), place, "{path}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_by_another_name_of_the_repository_leads_inside() {
+    use agentskill_core::fs::{Place, locate};
+    use std::os::unix::fs::symlink;
+
+    let around = tempdir().unwrap();
+    let around = around.path().canonicalize().unwrap();
+    let root = around.join("root");
+    let alias = around.join("alias");
+
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(around.join("other")).unwrap();
+    fs::write(root.join("inside.txt"), "inside").unwrap();
+    symlink(&root, &alias).unwrap();
+
+    symlink(alias.join("inside.txt"), root.join("by-alias")).unwrap();
+    symlink(alias.join("../other"), root.join("above-alias")).unwrap();
+    symlink(
+        around.join("other/../alias/inside.txt"),
+        root.join("through-other"),
+    )
+    .unwrap();
+
+    let inside = Place::Inside(root.join("inside.txt"));
+
+    assert_eq!(locate(&root, &root.join("by-alias")), inside);
+    assert_eq!(locate(&root, &root.join("above-alias")), Place::Outside);
+    assert_eq!(locate(&root, &root.join("through-other")), Place::Outside);
+    assert_eq!(
+        read_repo_text(&root, &root.join("by-alias"), 100).unwrap(),
+        "inside"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn links_that_multiply_are_not_followed_forever() {
+    use agentskill_core::fs::{Place, locate_with_steps};
+    use std::os::unix::fs::symlink;
+
+    let directory = tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+
+    for number in 0..30 {
+        let target = format!("{}/", number + 1).repeat(200);
+
+        symlink(target, root.join(number.to_string())).unwrap();
+    }
+
+    fs::create_dir(root.join("30")).unwrap();
+
+    let (place, steps) = locate_with_steps(&root, &root.join("0"));
+
+    assert_eq!(place, Place::Missing);
+    assert!(steps < 5_000);
+}
+
+#[test]
+fn the_folder_of_another_machine_is_not_asked_for() {
+    use agentskill_core::fs::{Place, is_on_this_machine, locate};
+
+    let directory = tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let start = std::time::Instant::now();
+
+    for path in [
+        "//agentskill.invalid/share/file.txt",
+        r"\\agentskill.invalid\share\file.txt",
+        r"\\?\UNC\agentskill.invalid\share\file.txt",
+        r"\\.\pipe\agentskill",
+    ] {
+        // Elsewhere, a backslash is a sign like any other in the name of a file.
+        assert_eq!(
+            is_on_this_machine(Path::new(path)),
+            !cfg!(windows),
+            "{path}"
+        );
+
+        if cfg!(windows) || path.starts_with('/') {
+            assert_eq!(locate(&root, &root.join(path)), Place::Outside, "{path}");
+        }
+    }
+
+    // Asking the network for a name takes seconds.
+    assert!(start.elapsed().as_millis() < 1_000);
+    assert!(is_on_this_machine(&root));
+    assert!(is_on_this_machine(Path::new("C:/folder")));
+    assert!(is_on_this_machine(Path::new("folder/file.txt")));
 }

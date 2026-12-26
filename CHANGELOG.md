@@ -23,10 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - YAML configuration files are read by a maintained library written in safe Rust.
 - The Linux binaries run on glibc 2.28 and newer, such as Debian 10 and Ubuntu
   20.04, instead of needing glibc 2.39.
+- `validate` checks the facts that a document names without an
+  `AGENTS.reference.md` too, and `make` commands in blocks of shell commands.
+- `validate` and `drift` check the targets of Markdown links.
+- `drift` gives the same result as `validate` for everything that can go out of
+  date, in nested documents too: paths, scope metadata, provenance, and a missing
+  reference.
+- Findings in nested documents name the document with its folder.
+- Names without a folder, such as `config.toml`, and paths inside longer commands and
+  blocks of code are no longer checked.
 - Git evidence (`revision`, `dirty`, and the `git` analyzer) needs Git 2.31 or newer, and a
   repository that keeps its Git folder or its objects elsewhere reports none: a clone made
   with `--separate-git-dir`, `--reference`, or `--shared`, a `.git` that is a link, and a
   bare repository. Linked worktrees and submodules still work.
+- `validate` and `drift` report no missing paths in a repository where Git cannot tell which
+  files it ignores, and say so in one note.
 - `dirty` no longer counts changes inside a submodule, only a moved commit. With a content
   filter that the repository itself defines, such as git-crypt, a file can count as changed
   until the next `git status` of the user.
@@ -35,6 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed the `drift` and `validate` Actions, which could not install a release
   because they looked for the wrong name in `SHA256SUMS`.
+- Fixed errors about paths in correct documents: patterns, examples, names of
+  packages, plain words with a slash, ignored and generated files, submodules, linked
+  folders, imports, and files that a nested document names from the root.
+- Fixed an error about repeated headings for comments in blocks of code.
+- Fixed a warning about `agentskill` commands in repositories without a
+  `Cargo.toml`.
+- Added the missing descriptions of arguments and options to the help.
 - Fixed a crash on repositories with an import chain thousands of files long.
 - Fixed a panic when the reader of the output stops early, as `head` does.
 
@@ -51,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the `AGENTS.md` documents, must be regular files inside the repository and are read up
   to a size limit. A link that leads outside is ignored, or reported as invalid for
   `agentskill.toml`.
+- Reports no longer tell anything about files outside the scanned repository, not even whether
+  they exist, and a repository made to slow the program down cannot hold it up.
 - The search for project marker files follows no links and stops at 32 levels.
 - Workflow actions are pinned to commits, and the tools that CI installs are pinned and
   checked.

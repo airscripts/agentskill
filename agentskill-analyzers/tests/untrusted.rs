@@ -516,3 +516,601 @@ fn a_link_to_the_pointer_of_another_worktree_is_not_followed() {
 
     assert!(evidence(&own_subfolder)["repository"]["revision"].is_string());
 }
+
+#[test]
+fn ignored_paths_come_only_from_the_patterns_of_the_repository() {
+    let outside = tempdir().unwrap();
+    let patterns = outside.path().join("patterns");
+
+    fs::write(&patterns, "outside.txt\n").unwrap();
+
+    let by_setting = committed_repository();
+    fs::write(by_setting.path().join(".gitignore"), "own.txt\n").unwrap();
+
+    let ignored = |directory: &Path| {
+        agentskill_analyzers::ignored_paths(directory, &["outside.txt", "own.txt"])
+            .map(|paths| paths.into_iter().collect::<Vec<_>>())
+    };
+
+    assert_eq!(ignored(by_setting.path()).unwrap(), ["own.txt"]);
+
+    git(
+        by_setting.path(),
+        &["config", "core.excludesFile", patterns.to_str().unwrap()],
+    );
+
+    assert!(ignored(by_setting.path()).is_err());
+
+    let by_link = committed_repository();
+    let exclude = by_link.path().join(".git/info/exclude");
+
+    let _ = fs::remove_file(&exclude);
+    symlink(&patterns, &exclude).unwrap();
+
+    assert!(ignored(by_link.path()).is_err());
+}
+
+/// The analyzers say the same about a folder with something outside and without it.
+fn assert_silent_about_outside(name: &str, directory: &Path, outside: &Path, content: &str) {
+    let folder = directory.to_str().unwrap();
+
+    let answers = || {
+        [
+            agentskill_analyzers::run_evidence(folder, None).unwrap(),
+            agentskill_analyzers::run_all(folder, None),
+            agentskill_analyzers::run_scopes(folder, None).unwrap(),
+        ]
+    };
+
+    let without = answers();
+
+    fs::write(outside, content).unwrap();
+    assert_eq!(answers(), without, "{name}: a file");
+
+    fs::remove_file(outside).unwrap();
+    fs::create_dir_all(outside.join("outside-one")).unwrap();
+    fs::create_dir_all(outside.join("outside-two")).unwrap();
+    assert_eq!(answers(), without, "{name}: a folder");
+
+    fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
+fn links_with_a_known_name_tell_nothing_about_outside() {
+    let around = tempdir().unwrap();
+    let outside = around.path().join("outside");
+
+    let names = [
+        "agentskill.toml",
+        "AGENTS.md",
+        "AGENTS.reference.md",
+        "ruff.toml",
+        "black.toml",
+        "mypy.ini",
+        ".flake8",
+        "pyrightconfig.json",
+        "tsconfig.json",
+        "package.json",
+        ".prettierrc",
+        "go.mod",
+        "Cargo.toml",
+        "rustfmt.toml",
+        "Gemfile",
+        "CMakeLists.txt",
+        "Makefile",
+        "Podfile",
+        "src",
+        "packages",
+        "services",
+        "apps",
+        ".editorconfig",
+    ];
+
+    for name in names {
+        let directory = tempdir().unwrap();
+
+        for file in ["main.py", "main.rb", "main.c", "main.m", "index.ts"] {
+            fs::write(directory.path().join(file), "// text\n").unwrap();
+        }
+
+        symlink(&outside, directory.path().join(name)).unwrap();
+        assert_silent_about_outside(name, directory.path(), &outside, "signature = false\n");
+    }
+}
+
+#[test]
+fn a_linked_service_tells_nothing_about_outside() {
+    let around = tempdir().unwrap();
+    let outside = around.path().join("outside");
+    let directory = tempdir().unwrap();
+
+    fs::create_dir_all(directory.path().join("packages/one")).unwrap();
+    fs::create_dir_all(directory.path().join("packages/two")).unwrap();
+    symlink("one", directory.path().join("packages/alias")).unwrap();
+    symlink(&outside, directory.path().join("packages/linked")).unwrap();
+
+    assert_silent_about_outside("a service", directory.path(), &outside, "text\n");
+
+    let graph = agentskill_analyzers::run_one("graph", directory.path().to_str().unwrap(), None);
+
+    assert_eq!(
+        graph["monorepo_boundaries"]["services"],
+        serde_json::json!(["alias", "one", "two"])
+    );
+}
+
+fn assert_no_git(name: &str, directory: &Path) {
+    let metadata = &evidence(directory)["repository"];
+
+    assert!(metadata["revision"].is_null(), "{name}");
+    assert_eq!(metadata["dirty"], Value::Bool(false), "{name}");
+    assert_eq!(
+        history(directory)["error"],
+        "not a git repository",
+        "{name}"
+    );
+
+    assert_eq!(
+        agentskill_analyzers::ignored_paths(directory, &["a.txt"]),
+        Err(agentskill_analyzers::GitFailure::Refused),
+        "{name}"
+    );
+}
+
+#[test]
+fn the_files_of_another_folder_are_not_taken_for_the_working_tree() {
+    let other = committed_repository();
+    fs::write(other.path().join(".gitignore"), "a.txt\n").unwrap();
+
+    let by_setting = committed_repository();
+    fs::create_dir(by_setting.path().join("nested")).unwrap();
+
+    git(
+        by_setting.path(),
+        &["config", "core.worktree", other.path().to_str().unwrap()],
+    );
+
+    let by_worktree_setting = committed_repository();
+    let place = other.path().to_str().unwrap();
+
+    git(
+        by_worktree_setting.path(),
+        &["config", "extensions.worktreeConfig", "true"],
+    );
+
+    git(
+        by_worktree_setting.path(),
+        &["config", "--worktree", "core.worktree", place],
+    );
+
+    assert_no_git("core.worktree", by_setting.path());
+    assert_no_git("a subfolder", &by_setting.path().join("nested"));
+    assert_no_git("config.worktree", by_worktree_setting.path());
+}
+
+#[test]
+fn settings_are_included_only_from_the_repository() {
+    let around = tempdir().unwrap();
+    let outside = around.path().join("settings");
+
+    fs::write(&outside, "[core]\n\tbare = false\n").unwrap();
+
+    for (name, setting, value) in [
+        ("include", "include.path", outside.to_str().unwrap()),
+        ("home", "include.path", "~/agentskill-made-up"),
+        ("condition", "includeIf.gitdir:/.path", "../../settings"),
+        ("references", "extensions.refStorage", "reftable:///made-up"),
+    ] {
+        let directory = committed_repository();
+
+        git(directory.path(), &["config", setting, value]);
+        assert_no_git(name, directory.path());
+    }
+
+    let shared = committed_repository();
+    fs::write(shared.path().join("shared.cfg"), "[user]\n\tname = One\n").unwrap();
+    git(shared.path(), &["config", "include.path", "../shared.cfg"]);
+
+    assert!(evidence(shared.path())["repository"]["revision"].is_string());
+
+    let link = shared.path().join("more.cfg");
+    symlink(&outside, &link).unwrap();
+    git(shared.path(), &["config", "include.path", "../more.cfg"]);
+
+    assert_no_git("a linked file", shared.path());
+
+    fs::remove_file(&link).unwrap();
+    fs::write(&link, "[include]\n\tpath = /made-up\n").unwrap();
+
+    assert_no_git("a file that includes another", shared.path());
+}
+
+#[test]
+fn a_git_folder_with_links_or_pipes_is_not_read() {
+    let other = committed_repository();
+    let other_git = other.path().join(".git");
+
+    for name in ["HEAD", "config", "index", "refs", "info"] {
+        let directory = committed_repository();
+        let path = directory.path().join(".git").join(name);
+
+        fs::rename(&path, directory.path().join("moved")).unwrap();
+        symlink(other_git.join(name), &path).unwrap();
+        assert_no_git(name, directory.path());
+    }
+
+    let by_branch = committed_repository();
+    let branch = by_branch.path().join(".git/refs/heads/linked");
+    symlink(other_git.join("HEAD"), branch).unwrap();
+    assert_no_git("a branch", by_branch.path());
+
+    let by_pipe = committed_repository();
+    let head = by_pipe.path().join(".git/HEAD");
+    fs::remove_file(&head).unwrap();
+
+    let made = Command::new("mkfifo").arg(&head).status().unwrap();
+    assert!(made.success());
+
+    let start = std::time::Instant::now();
+    assert_no_git("a pipe", by_pipe.path());
+    assert!(start.elapsed().as_secs() < 20);
+
+    let with_hooks = committed_repository();
+    let hooks = with_hooks.path().join(".git/hooks");
+    let _ = fs::remove_dir_all(&hooks);
+    symlink("../main.py", &hooks).unwrap();
+
+    assert!(evidence(with_hooks.path())["repository"]["revision"].is_string());
+}
+
+#[test]
+fn a_submodule_that_points_elsewhere_does_not_show_in_dirty() {
+    let inner = committed_repository();
+    let outer = committed_repository();
+    let inner_place = inner.path().to_str().unwrap();
+
+    git(
+        outer.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            inner_place,
+            "inner",
+        ],
+    );
+    git(outer.path(), &["commit", "--quiet", "-m", "feat: add"]);
+
+    let dirty = || evidence(outer.path())["repository"]["dirty"] == Value::Bool(true);
+    let submodule = outer.path().join("inner");
+
+    assert!(!dirty());
+
+    git(
+        &submodule,
+        &["commit", "--quiet", "--allow-empty", "-m", "feat: move"],
+    );
+    assert!(dirty());
+
+    let pointer = format!("gitdir: {}\n", inner.path().join(".git").display());
+    fs::write(submodule.join(".git"), pointer).unwrap();
+    assert!(!dirty());
+
+    git(
+        inner.path(),
+        &["commit", "--quiet", "--allow-empty", "-m", "feat: other"],
+    );
+    assert!(!dirty());
+}
+
+#[test]
+fn patterns_from_outside_do_not_show_in_dirty() {
+    let outside = tempdir().unwrap();
+    let patterns = outside.path().join("patterns");
+    let directory = committed_repository();
+
+    fs::write(directory.path().join("new.txt"), "text\n").unwrap();
+    fs::write(&patterns, "new.txt\n").unwrap();
+
+    let place = patterns.to_str().unwrap();
+    git(directory.path(), &["config", "core.excludesFile", place]);
+
+    assert_eq!(
+        evidence(directory.path())["repository"]["dirty"],
+        Value::Bool(true)
+    );
+}
+
+#[test]
+fn a_huge_file_does_not_hold_the_scan_up() {
+    let directory = tempdir().unwrap();
+    let file = fs::File::create(directory.path().join("main.py")).unwrap();
+
+    file.set_len(40_000_000_000).unwrap();
+
+    let start = std::time::Instant::now();
+    evidence(directory.path());
+
+    assert!(start.elapsed().as_secs() < 10);
+}
+
+/// A repository in which Git has something to do: changes, new files, filters, two commits, and
+/// a submodule.
+fn busy_repository() -> TempDir {
+    let inner = committed_repository();
+    let directory = committed_repository();
+    let place = inner.path().to_str().unwrap();
+
+    fs::write(directory.path().join(".gitattributes"), "*.py diff=x\n").unwrap();
+    fs::write(directory.path().join(".gitignore"), "a.txt\n").unwrap();
+
+    let add = ["submodule", "--quiet", "add", place, "inner"];
+    let allow = ["-c", "protocol.file.allow=always"];
+
+    git(directory.path(), &[&allow[..], &add[..]].concat());
+    git(directory.path(), &["add", "."]);
+    git(directory.path(), &["commit", "--quiet", "-m", "feat: add"]);
+
+    directory
+}
+
+/// What Git answers with a changed file, and with nothing but a new one.
+fn git_answers(directory: &Path) -> String {
+    let changed = directory.join("main.py");
+    let new = directory.join("new.txt");
+
+    fs::write(&changed, "print('three')\n").unwrap();
+    let with_change = answers_of_each_use(directory);
+
+    fs::write(&changed, "print('one')\n").unwrap();
+    fs::write(&new, "text\n").unwrap();
+    let with_new = answers_of_each_use(directory);
+
+    fs::remove_file(new).unwrap();
+    with_change + &with_new
+}
+
+/// What each use of Git answers, and that none waits for something.
+fn answers_of_each_use(directory: &Path) -> String {
+    let start = std::time::Instant::now();
+    let ignored = agentskill_analyzers::ignored_paths(directory, &["a.txt", "b.txt"]);
+    let index = agentskill_analyzers::git_output(directory, &["ls-files", "--stage", "-z"]);
+
+    let answers = format!(
+        "{} {} {ignored:?} {index:?}",
+        evidence(directory)["repository"],
+        history(directory)
+    );
+
+    assert!(start.elapsed().as_secs() < 30, "{answers}");
+    answers
+}
+
+/// Puts nothing, a program, and a pipe at a place, one after the other.
+fn answers_with_each_thing_at(place: &Path, answer: impl Fn() -> String) -> [String; 3] {
+    use std::os::unix::fs::PermissionsExt;
+
+    let marker = place.with_extension("ran");
+    let nothing = answer();
+
+    // It is a program, and a list of patterns too.
+    let program = format!("#!/bin/sh\ntouch '{}'\n*.txt\n", marker.display());
+    fs::write(place, program).unwrap();
+    fs::set_permissions(place, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let file = answer();
+    assert!(!marker.exists(), "a program was run");
+    fs::remove_file(place).unwrap();
+
+    let made = Command::new("mkfifo").arg(place).status().unwrap();
+    assert!(made.success());
+
+    let pipe = answer();
+    fs::remove_file(place).unwrap();
+
+    [nothing, file, pipe]
+}
+
+#[test]
+fn settings_with_a_path_or_a_program_change_no_answer() {
+    let settings = [
+        "blame.ignoreRevsFile",
+        "commit.template",
+        "core.alternateRefsCommand",
+        "core.askPass",
+        "core.editor",
+        "core.fsmonitor",
+        "core.gitProxy",
+        "core.hooksPath",
+        "core.pager",
+        "core.sshCommand",
+        "credential.helper",
+        "diff.external",
+        "diff.orderFile",
+        "diff.x.command",
+        "diff.x.textconv",
+        "fetch.fsck.skipList",
+        "format.signatureFile",
+        "fsck.skipList",
+        "fsmonitor.socketDir",
+        "gpg.program",
+        "gpg.ssh.allowedSignersFile",
+        "gpg.ssh.defaultKeyCommand",
+        "gpg.ssh.revocationFile",
+        "gpg.x509.program",
+        "hook.x.command",
+        "http.cookieFile",
+        "init.templateDir",
+        "interactive.diffFilter",
+        "mailmap.blob",
+        "mailmap.file",
+        "merge.x.driver",
+        "pager.log",
+        "pager.status",
+        "receive.fsck.skipList",
+        "sequence.editor",
+        "trace2.eventTarget",
+        "trace2.normalTarget",
+        "trace2.perfTarget",
+        "trailer.x.cmd",
+        "trailer.x.command",
+        "uploadpack.packObjectsHook",
+    ];
+
+    let around = tempdir().unwrap();
+    let place = around.path().join("outside");
+    let directory = busy_repository();
+    let without = git_answers(directory.path());
+
+    for setting in settings {
+        git(
+            directory.path(),
+            &["config", setting, place.to_str().unwrap()],
+        );
+    }
+
+    for setting in [
+        "hook.x.event=post-index-change",
+        "log.mailmap=true",
+        "log.showSignature=true",
+        "status.submoduleSummary=true",
+    ] {
+        let (name, value) = setting.split_once('=').unwrap();
+
+        git(directory.path(), &["config", name, value]);
+    }
+
+    for answer in answers_with_each_thing_at(&place, || git_answers(directory.path())) {
+        assert_eq!(answer, without);
+    }
+}
+
+/// Tries every setting that the installed Git knows. Run it after a new Git command or a new
+/// version of Git: `cargo test --test untrusted -- --ignored`.
+#[test]
+#[ignore = "takes a quarter of an hour"]
+fn no_setting_shows_what_is_outside() {
+    let listing = Command::new("git")
+        .args(["help", "--config"])
+        .output()
+        .unwrap();
+
+    let listing = String::from_utf8(listing.stdout).unwrap();
+
+    let names = listing
+        .lines()
+        .filter(|name| name.contains('.') && !name.contains(' '))
+        .map(|name| {
+            let parts = name.split('<').map(|part| match part.split_once('>') {
+                Some((_, rest)) => format!("x{rest}"),
+                None => part.to_string(),
+            });
+
+            parts.collect::<String>().replace('*', "x")
+        })
+        .collect::<Vec<_>>();
+
+    let around = tempdir().unwrap();
+    let place = around.path().join("outside");
+    let directory = busy_repository();
+    let settings = directory.path().join(".git/config");
+    let original = fs::read(&settings).unwrap();
+    let mut shown = Vec::new();
+    let mut tried = 0;
+
+    for name in names {
+        let status = Command::new("git")
+            .args(["config", &name, place.to_str().unwrap()])
+            .current_dir(directory.path())
+            .status()
+            .unwrap();
+
+        // A few names in the list are ones that Git itself does not take.
+        if !status.success() {
+            continue;
+        }
+
+        tried += 1;
+        let answers = answers_with_each_thing_at(&place, || git_answers(directory.path()));
+
+        if answers[0] != answers[1] || answers[0] != answers[2] {
+            shown.push(name);
+        }
+
+        fs::write(&settings, &original).unwrap();
+    }
+
+    assert!(shown.is_empty(), "{shown:?}");
+    assert!(tried > 500, "{tried}");
+}
+
+#[test]
+fn a_folder_below_with_git_data_elsewhere_does_not_show_in_dirty() {
+    let around = tempdir().unwrap();
+    let outside = around.path().join("outside");
+    let directory = committed_repository();
+    let nest = directory.path().join("nest");
+    let dirty = || evidence(directory.path())["repository"]["dirty"].clone();
+
+    fs::create_dir(&nest).unwrap();
+    assert_eq!(dirty(), Value::Bool(false));
+
+    type Prepare<'a> = &'a dyn Fn(&Path);
+
+    let by_file: Prepare = &|marker| {
+        fs::write(marker, format!("gitdir: {}/.git\n", outside.display())).unwrap();
+    };
+
+    let by_link: Prepare = &|marker| symlink(outside.join(".git"), marker).unwrap();
+
+    let by_head: Prepare = &|marker| {
+        fs::create_dir_all(marker.join("objects")).unwrap();
+        fs::create_dir_all(marker.join("refs")).unwrap();
+        symlink(outside.join(".git/HEAD"), marker.join("HEAD")).unwrap();
+    };
+
+    for prepare in [by_file, by_link, by_head] {
+        prepare(&nest.join(".git"));
+
+        for is_ignored in [false, true] {
+            let patterns = if is_ignored { "nest\n" } else { "" };
+            fs::write(directory.path().join(".git/info/exclude"), patterns).unwrap();
+
+            let without = dirty();
+            fs::rename(committed_repository().path(), &outside).unwrap();
+            let with = dirty();
+            fs::remove_dir_all(&outside).unwrap();
+
+            assert_eq!(without, Value::Bool(!is_ignored));
+            assert_eq!(with, without);
+        }
+
+        fs::remove_dir_all(&nest).unwrap();
+        fs::create_dir(&nest).unwrap();
+    }
+
+    // A repository of its own is something untracked, as Git sees it.
+    fs::write(directory.path().join(".git/info/exclude"), "").unwrap();
+    git(&nest, &["init", "--quiet"]);
+    git(
+        &nest,
+        &["commit", "--quiet", "--allow-empty", "-m", "feat: nest"],
+    );
+    assert_eq!(dirty(), Value::Bool(true));
+}
+
+#[test]
+fn a_list_of_git_that_is_a_pipe_holds_nothing_up() {
+    for name in [".gitignore", ".gitattributes", ".gitmodules"] {
+        let directory = committed_repository();
+        let made = Command::new("mkfifo")
+            .arg(directory.path().join(name))
+            .status()
+            .unwrap();
+
+        assert!(made.success());
+        answers_of_each_use(directory.path());
+    }
+}

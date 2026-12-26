@@ -1,7 +1,13 @@
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 mod common;
 pub mod config;
 mod evidence;
 pub mod git;
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the one place that starts Git, after a look at the folder that Git reads"
+)]
 mod git_command;
 pub mod graph;
 pub mod measure;
@@ -9,6 +15,8 @@ pub mod scan;
 pub mod scope;
 pub mod symbols;
 pub mod tests;
+
+pub use git_command::{GitFailure, git_output, ignored_paths};
 
 use agentskill_core::error::error_payload;
 use agentskill_core::output::ANALYZER_NAMES;

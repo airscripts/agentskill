@@ -150,20 +150,14 @@ fn root_documents_are_checked_as_documented() {
     let missing = &["error missing_path"];
 
     assert_findings("path", &root("`src/gone.txt`"), missing, missing);
-    assert_findings(
-        "path in a block",
-        &root("```bash\ncat src/gone\n```"),
-        missing,
-        missing,
-    );
-    assert_findings("pattern", &root("`src/*.rs`"), missing, missing);
-    assert_findings("name with an ending", &root("`gone.yml`"), missing, missing);
-    assert_findings("name with another ending", &root("`gone.py`"), &[], &[]);
-    assert_findings("link", &root("[text](src/gone.rs)"), &[], &[]);
+    assert_findings("pattern", &root("`src/*.rs`"), &[], &[]);
+    assert_findings("name", &root("`gone.yml`"), &[], &[]);
+    assert_findings("link", &root("[text](src/gone.rs)"), missing, missing);
+    assert_findings("link to a name", &root("[text](gone.md)"), missing, missing);
 
     let unknown = &["error unsupported_fact"];
 
-    assert_findings("fact", &root("`tool.none.linter`"), &[], unknown);
+    assert_findings("fact", &root("`tool.none.x`"), unknown, unknown);
     assert_findings(
         "fact beside a reference",
         &referenced("`tool.none.linter`"),
@@ -176,17 +170,12 @@ fn root_documents_are_checked_as_documented() {
     assert_findings("make", &root("`make gone`"), unverified, unverified);
     assert_findings("cargo", &root("`cargo test`"), unverified, unverified);
     assert_findings(
-        "agentskill",
-        &root("`agentskill scan .`"),
-        unverified,
-        unverified,
-    );
-    assert_findings(
         "command in a block",
         &root("```bash\nmake gone\n```"),
-        &[],
-        &[],
+        unverified,
+        unverified,
     );
+    assert_findings("installed", &root("`agentskill validate .`"), &[], &[]);
     assert_findings("other command", &root("`npm run gone`"), &[], &[]);
 }
 
@@ -245,12 +234,12 @@ fn nested_documents_are_checked_as_documented() {
         "path",
         &files("Text.", nested("`src/gone.rs`")),
         &["error missing_path"],
-        &[],
+        &["error missing_path"],
     );
     assert_findings(
         "command and fact",
         &files("Text.", nested("`make gone` `tool.none.linter`")),
-        &[],
+        &["error unsupported_fact", "warning unverified_command"],
         &["error unsupported_fact", "warning unverified_command"],
     );
     assert_findings(
@@ -260,7 +249,7 @@ fn nested_documents_are_checked_as_documented() {
             nested("Text.").replace("Path: packages/api", "Path: other"),
         ),
         &["error invalid_scope_metadata"],
-        &[],
+        &["error invalid_scope_metadata"],
     );
 
     let legacy = &["warning legacy_scoped_document"];
@@ -473,4 +462,368 @@ fn only_the_compact_budget_changes_the_evidence() {
     let siblings = &scoped["scope_evidence"][0]["excluded_siblings"];
 
     assert_eq!(siblings.as_array().unwrap().len(), 32);
+}
+
+/// A repository with a file for each thing that a correct document can name.
+fn full_repository(text: &str) -> TempDir {
+    let folder = repository(&[
+        ("AGENTS.md", document(text)),
+        (".gitignore", "PLAN.md\n/site/public/\n".to_string()),
+        (
+            "Makefile",
+            "NAME := x\n.PHONY: test\nbuild: src\n\ttrue\n".to_string(),
+        ),
+        ("docs/a b.md", "Text.\n".to_string()),
+        ("packages/one/src/lib.rs", "Text.\n".to_string()),
+        ("packages/one/src/view.tsx", "Text.\n".to_string()),
+        ("src/index.ts", "Text.\n".to_string()),
+        (
+            ".gitmodules",
+            "[submodule \"zlib\"]\n\tpath = third_party/zlib\n\turl = ../zlib\n".to_string(),
+        ),
+        ("third_party/README.md", "Text.\n".to_string()),
+        ("packages/one/README.md", "Text.\n".to_string()),
+        ("site/pages/[id].astro", "Text.\n".to_string()),
+        ("src/main.rs", "fn main() {}\n".to_string()),
+    ]);
+
+    #[cfg(unix)]
+    for link in ["linked", "packages/linked"] {
+        std::os::unix::fs::symlink(folder.path().join("docs"), folder.path().join(link)).unwrap();
+    }
+
+    let status = Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(folder.path())
+        .status()
+        .unwrap();
+
+    assert!(status.success());
+    folder
+}
+
+#[test]
+fn correct_documents_have_no_findings() {
+    for text in [
+        // Patterns, whether something matches or must not be there.
+        "`src/*.rs` `src/{main,lib}.rs` `packages/*/README.md` `packages/*` `*.rs`",
+        "Never commit `**/*.pem`. No `src/**/*.js`. `docs/{one,two}.md` `src/[ab].ts`",
+        "`site/pages/[id].astro` `site/pages/[gone].astro`",
+        // Examples.
+        "`src/foo.test.ts` `src/FooBar.tsx` `src/MyComponent.tsx` `docs/example.md` `src/your-app/`",
+        "[a](docs/my-page.md) [b](example.md) [c](src/foo/)",
+        "Text:\n\n    [a](gone.md) `src/gone.rs`",
+        // Submodules that are not there, and imports.
+        "`third_party/zlib/zlib.h` `third_party/zlib/gone/` [a](third_party/zlib/zlib.h)",
+        "`src/index.js` `./src/index.js` `one/src/view.jsx`",
+        // Files from the root, from a package, and by their name.
+        "`src/main.rs` `./src/main.rs` `src/main.rs:12` `src/lib.rs` `one/src/` `README.md`",
+        // Words that are no paths.
+        "`@scope/pkg` `and/or` `owner/name` `vercel/next.js` `text/html` `application/json`",
+        "`docs/new-page` `feat/` `origin/main` `https://example.com/a.md` `example.com/a/b.md`",
+        "`~/.config/a.toml` `/etc/a.conf` `$HOME/a.md` `docs/<name>.md` `docs/{name}.md`",
+        "`docs/YYYY-MM-DD.md` `docs/vX.Y.Z.md` `path/to/file.rs` `../other/a.md` `.md` `GET /a.md` `@/lib/a.ts`",
+        // Files that tools make, and that Git ignores.
+        "`dist/a.js` `target/release/` `site/node_modules/` `PLAN.md` `site/public/a.css`",
+        "[plan](PLAN.md)",
+        // Files that a program reads or writes elsewhere.
+        "`config.toml` `agentskill.toml` `data/users.json` `APP_HOME/data/a.md`",
+        // Links.
+        "[a](src/main.rs#L1) [b](<docs/a b.md>) [c](docs/a%20b.md) [d](/src/main.rs) [e](#part) [f](/docs/) [g](../../v/vX.Y.Z/a.sh)",
+        "[a](https://example.com/a.md) [b](mailto:a@example.com) [c](../../issues) [d](url)",
+        "[b]: <docs/a b.md>\n[Note]: e.g. use tabs\n\nCall handlers[0](req.body) or sums[i](a/b).",
+        "[a]: src/main.rs\n\n![b](docs/) <!-- [c](gone.md) `src/gone.rs` -->",
+        // Code that is no fact.
+        "`test.skip` `language.id` `configuration.json` `tool.name` `[tool.ruff.lint]`",
+        // Commands.
+        "```console\n$ make test\nmake gone\n```",
+        "`make test` `make build` `make src` `make -C site gone` `make test NAME=x`",
+        "`make gone && make other` `make $NAME` `cargo install a` `make`",
+        "```sh\nmake build # all\necho gone | make -\ncd site\nmake gone\n```",
+        "```text\nmake gone\nsrc/gone.rs [a](gone.md)\n```",
+        "```bash\n# Install\nmake test\n```\n\n```bash\n# Install\nmake build\n```",
+    ] {
+        let folder = full_repository(text);
+
+        for command in ["validate", "drift"] {
+            let (_, report) = run(folder.path(), &[command]);
+
+            assert_eq!(findings(&report), Vec::<String>::new(), "{command}: {text}");
+        }
+    }
+}
+
+/// Windows makes no links without a special right, so the repository of these tests has none there.
+#[cfg(unix)]
+#[test]
+fn paths_behind_a_linked_folder_have_no_findings() {
+    let folder =
+        full_repository("`linked/one/gone.md` `packages/linked/gone.md` [a](linked/gone.md)");
+
+    for command in ["validate", "drift"] {
+        let (_, report) = run(folder.path(), &[command]);
+
+        assert_eq!(findings(&report), Vec::<String>::new(), "{command}");
+    }
+}
+
+#[test]
+fn wrong_documents_have_findings() {
+    for text in [
+        "`src/gone.rs`",
+        "`src/gone.rs:12`",
+        "`src/gone/`",
+        "`src/gone.hbs`",
+        "`src/gone.ipynb`",
+        "`src/gone.js`",
+        "[b]: <docs/no file.md>",
+        "- An open ` here.\n- `src/gone.rs`",
+        "`tests/gone.rs`",
+        "`../src/main.rs` [a](packages/one/gone.md)",
+        "[a](lib.rs)",
+        "[a](/docs/gone.md)",
+        "[`a`](docs/gone.md \"Title\")",
+        "[a]: docs/gone.md",
+        "`make gone`",
+        "```sh\n$ make gone\n```",
+        "```shell\nmake gone\n```",
+        "```console\n$ make gone\nDone.\n```",
+        "> ```bash\n> make gone\n> ```",
+        "`make build gone`",
+        "`test.command.9`",
+        "`tool.none.x`",
+        "`language.python`",
+    ] {
+        let folder = full_repository(text);
+
+        for command in ["validate", "drift"] {
+            let (_, report) = run(folder.path(), &[command]);
+
+            assert_eq!(findings(&report).len(), 1, "{command}: {text}: {report}");
+        }
+    }
+}
+
+#[test]
+fn a_makefile_that_cannot_be_read_alone_gives_no_finding() {
+    for (path, content) in [
+        ("Makefile", "include rules.mk\n"),
+        ("Makefile", "$(NAMES): build\n"),
+        ("Makefile", "%: build\n"),
+        ("configure", "Text.\n"),
+    ] {
+        let folder = repository(&[
+            ("AGENTS.md", document("`make gone`")),
+            (path, content.to_string()),
+        ]);
+
+        let (_, report) = run(folder.path(), &["validate"]);
+
+        assert!(findings(&report).is_empty(), "{path}: {content}");
+    }
+}
+
+#[test]
+fn a_nested_document_names_files_and_targets_of_the_root_too() {
+    let folder = repository(&[
+        ("AGENTS.md", document("Text.")),
+        ("AGENTS.reference.md", PROVENANCE.to_string()),
+        ("Makefile", "test:\n\ttrue\n".to_string()),
+        ("packages/api/src/lib.rs", "Text.\n".to_string()),
+        (
+            API,
+            nested(
+                "`src/lib.rs` `packages/api/src/lib.rs` `make test` [a](../../Makefile) `AGENTS.reference.md`",
+            ),
+        ),
+    ]);
+
+    let (_, report) = run(folder.path(), &["validate"]);
+
+    assert_eq!(
+        findings(&report),
+        ["error unreferenced_reference_document"],
+        "{report}"
+    );
+
+    fs::write(
+        folder.path().join(API),
+        nested("[a](packages/api/src/lib.rs)"),
+    )
+    .unwrap();
+
+    let (_, report) = run(folder.path(), &["drift"]);
+    let issue = &report["issues"][1];
+
+    assert_eq!(issue["kind"], "missing_path", "{report}");
+    assert_eq!(issue["document"], API);
+}
+
+#[test]
+fn a_nested_document_can_link_to_pages_of_github() {
+    let folder = repository(&[
+        ("AGENTS.md", document("Text.")),
+        ("packages/api/package.json", "{}\n".to_string()),
+        (
+            API,
+            nested("[i](../../issues) [p](../../pulls/) [a](../web/gone/)"),
+        ),
+    ]);
+
+    let (_, report) = run(folder.path(), &["validate"]);
+
+    assert_eq!(findings(&report), ["error missing_path"]);
+    assert_eq!(report["findings"][0]["path"], "../web/gone/");
+}
+
+#[test]
+fn a_makefile_elsewhere_gives_no_finding() {
+    // The folder with the Makefile could have guidance of its own.
+    let candidate = ["info missing_scoped_document"];
+
+    for text in ["`make it` work", "`make gone`"] {
+        let folder = repository(&[
+            ("AGENTS.md", document(text)),
+            ("backend/Makefile", "test:\n\ttrue\n".to_string()),
+        ]);
+
+        let (_, report) = run(folder.path(), &["validate"]);
+
+        assert_eq!(findings(&report), candidate, "{text}");
+    }
+
+    let folder = repository(&[
+        ("AGENTS.md", document("In `backend/`: `make deep`.")),
+        ("Makefile", "test:\n\ttrue\n".to_string()),
+        ("backend/Makefile", "deep:\n\ttrue\n".to_string()),
+    ]);
+
+    assert_eq!(findings(&run(folder.path(), &["validate"]).1), candidate);
+}
+
+/// Documents come from strangers, in CI too. Each of these once took from seconds to minutes, or
+/// could, and one ended the program.
+#[test]
+fn hostile_lines_take_no_time() {
+    let many = 200_000;
+    let backticks = (1..600)
+        .map(|length| "`".repeat(length) + "a")
+        .collect::<String>();
+    let numbered = |text: fn(usize) -> String| (0..3_000).map(text).collect::<String>();
+
+    let lines = [
+        ("groups", format!("`src/{}.rs`", "{a,b}".repeat(18))),
+        ("stars", format!("`src/{}b.rs`", "*a".repeat(16))),
+        ("only stars", format!("`src/{}`", "*".repeat(many))),
+        ("open groups", format!("`src/{}.rs`", "{".repeat(many))),
+        ("open links", "[a](".repeat(many)),
+        ("open targets", "[a](<".repeat(many)),
+        ("open titles", "[a](b \"".repeat(many)),
+        ("parentheses", format!("[a]({}", "(".repeat(many))),
+        ("items", "- `\n".repeat(many)),
+        ("indented", " ".repeat(many)),
+        ("open definitions", "[a]:<\n".repeat(many)),
+        ("comments", "<!--".repeat(many)),
+        ("backticks", backticks),
+        ("quotes", ">".repeat(many)),
+        ("folders", format!("`src/{}gone.rs`", "a/".repeat(many))),
+        ("parents", format!("[a]({}gone.rs)", "../".repeat(many))),
+        (
+            "paths",
+            numbered(|number| format!("`src/gone_{number}.rs` ")),
+        ),
+        (
+            "links",
+            numbered(|number| format!("[a](docs/gone_{number}.md) ")),
+        ),
+        (
+            "commands",
+            numbered(|number| format!("`make gone_{number}` ")),
+        ),
+    ];
+
+    for (name, line) in lines {
+        let folder = full_repository(&line);
+        let start = std::time::Instant::now();
+        let (status, report) = run(folder.path(), &["validate"]);
+        let time = start.elapsed();
+
+        println!("{name}: {time:?}");
+        assert!((0..=1).contains(&status), "{name}: {status}");
+        assert!(report.is_object(), "{name}");
+        assert!(time.as_secs() < 10, "{name}: {time:?}");
+
+        if matches!(name, "paths" | "links" | "commands") {
+            assert!(findings(&report).len() >= 3_000, "{name}");
+        }
+    }
+}
+
+#[test]
+fn another_repository_below_hides_only_its_own_paths() {
+    let text = "`src/gone.rs` `other/src/gone.rs` `index/src/gone.rs` [a](other/gone.md)";
+    let folder = full_repository(text);
+
+    let git = |folder: &Path, arguments: &[&str]| {
+        let status = Command::new("git")
+            .args(arguments)
+            .current_dir(folder)
+            .status()
+            .unwrap();
+
+        assert!(status.success(), "{arguments:?}");
+    };
+
+    // One with its files, and one that only the index knows.
+    fs::create_dir_all(folder.path().join("other/src")).unwrap();
+    fs::create_dir_all(folder.path().join("index/src")).unwrap();
+    git(&folder.path().join("other"), &["init", "--quiet"]);
+
+    let entry = format!("160000,{},index", "1".repeat(40));
+
+    git(
+        folder.path(),
+        &["update-index", "--add", "--cacheinfo", &entry],
+    );
+
+    for command in ["validate", "drift"] {
+        let (_, report) = run(folder.path(), &[command]);
+
+        assert_eq!(findings(&report), ["error missing_path"], "{report}");
+        assert!(report.to_string().contains("does not exist: src/gone.rs"));
+    }
+}
+
+#[test]
+fn without_an_answer_of_git_no_path_is_an_error() {
+    let folder = full_repository("`src/gone.rs` and `src/also_gone.rs`");
+
+    fs::write(folder.path().join(".git/config"), "[broken").unwrap();
+
+    for command in ["validate", "drift"] {
+        let (status, report) = run(folder.path(), &[command]);
+
+        assert_eq!(status, 0);
+        assert_eq!(findings(&report), ["info unchecked_paths"]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_hides_only_its_own_paths() {
+    let folder = full_repository("`src/gone.rs` `src/here.rs` `crates/src/gone.rs`");
+
+    fs::create_dir_all(folder.path().join("crates")).unwrap();
+    fs::create_dir_all(folder.path().join("shared")).unwrap();
+    fs::write(folder.path().join("shared/here.rs"), "").unwrap();
+    std::os::unix::fs::symlink(
+        folder.path().join("shared"),
+        folder.path().join("crates/src"),
+    )
+    .unwrap();
+
+    let (_, report) = run(folder.path(), &["validate"]);
+
+    assert_eq!(findings(&report), ["error missing_path"]);
+    assert_eq!(report["findings"][0]["path"], "src/gone.rs");
 }

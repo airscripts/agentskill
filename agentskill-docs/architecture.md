@@ -15,13 +15,20 @@ The filesystem walker excludes dependency, cache, build, and generated trees,
 sorts paths deterministically, classifies file roles, and caps file count and
 text reads.
 
-The target repository is also untrusted. The file walk skips links; a file read by
-name must be a regular file inside the repository; and Git runs with the programs
-that the repository's own configuration could start (file system monitor, content
-filters, signature checker, remote transports) switched off, a time limit, and a
-check that the Git folder and its objects belong to the scanned folder. A repository
-that keeps them elsewhere (`--separate-git-dir`, `--reference`, a linked `.git`, a
-bare repository) therefore yields no Git evidence; linked worktrees and submodules do.
+The target repository is also untrusted, and nothing outside it is read or reported:
+
+- `agentskill-core::fs` holds every look at a file. It follows a path link by link, stops
+  where it leaves the repository, and gives the same answer whether something is there or
+  not. The file walk skips links. `clippy.toml` forbids the functions of the standard
+  library that would follow them, everywhere else.
+- `git_command` holds every use of Git. It switches off the programs that the repository's
+  own configuration could start (file system monitor, hooks, content filters, signature
+  checker, remote transports), sets a time limit, and ignores variables such as `GIT_DIR`.
+- Before that, it checks that the Git folder, its objects, its settings, and the working
+  tree belong to the scanned folder. A repository that keeps one of them elsewhere
+  (`--separate-git-dir`, `--reference`, `--shared`, a linked `.git`, `core.worktree`, an
+  included file outside, a bare repository) yields no Git evidence. Linked worktrees and
+  submodules do.
 
 ```text
 agentskill-core/
@@ -147,8 +154,9 @@ valid local references and provenance, end cleanly, and keep the operational
 file within its budget. It also reports unsupported facts, low-confidence facts,
 and commands without repository support when those checks are possible from
 static files. `drift` reruns evidence, captures the current version and
-repository revision, and reports broken paths and stale versions in both
-documents. A version mismatch means the guidance needs refreshing; a revision
+repository revision, and reports broken paths and stale versions in every
+document. Both share one function for what can go out of date, so they cannot
+disagree. A version mismatch means the guidance needs refreshing; a revision
 mismatch is informational because repository commits do not necessarily change
 guidance. Both operations are read-only. `drift` is advisory and returns
 success when analysis completes,

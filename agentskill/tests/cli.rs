@@ -116,6 +116,32 @@ fn exposes_scopes_budget_and_scope_filters() {
     assert_eq!(evidence["scopes"][0]["path"], "packages/api");
 }
 
+#[test]
+fn help_describes_every_argument() {
+    for command in [
+        "analyze", "evidence", "scopes", "scan", "measure", "config", "git", "graph", "symbols",
+        "tests", "validate", "drift",
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_agentskill"))
+            .args([command, "--help"])
+            .output()
+            .unwrap();
+
+        let help = String::from_utf8_lossy(&output.stdout);
+        let arguments = help
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with(['<', '-']))
+            .collect::<Vec<_>>();
+
+        assert!(arguments.len() > 2, "{command}");
+
+        for argument in arguments {
+            assert!(argument.contains("  "), "{command}: {argument}");
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_reader_that_stops_early_causes_no_panic() {
