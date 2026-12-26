@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use agentskill_core::config::{ConfigSource, RepositoryConfig, load as load_config};
-use agentskill_core::fs::{FileRole, MAX_FILE_BYTES, read_repo_text};
+use agentskill_core::fs::{FileRole, MAX_FILE_BYTES, RepoFile, read_repo_text};
 use serde_json::{Value, json};
 
 use crate::common::RepoSnapshot;
@@ -119,34 +119,31 @@ fn scoped_evidence(snapshot: &RepoSnapshot, scopes: &Value, analysis: &Value) ->
                 format!("{path}/")
             };
 
+            let is_local = |file: &RepoFile| {
+                path == "." || file.relative == path || file.relative.starts_with(&local_prefix)
+            };
+
+            let is_inherited =
+                |file: &RepoFile| inherited_support_file(&file.relative, path, file.role);
+
             let local = snapshot
                 .files
                 .iter()
-                .filter(|file| {
-                    path == "." || file.relative == path || file.relative.starts_with(&local_prefix)
-                })
+                .filter(|file| is_local(file))
                 .map(|file| file.relative.clone())
                 .collect::<Vec<_>>();
 
             let inherited = snapshot
                 .files
                 .iter()
-                .filter(|file| {
-                    !local.contains(&file.relative)
-                        && inherited_support_file(&file.relative, path, file.role)
-                })
+                .filter(|file| !is_local(file) && is_inherited(file))
                 .map(|file| file.relative.clone())
                 .collect::<Vec<_>>();
 
             let excluded_siblings = snapshot
                 .files
                 .iter()
-                .filter(|file| {
-                    !local.contains(&file.relative)
-                        && !inherited.contains(&file.relative)
-                        && path != "."
-                        && !file.relative.starts_with(&local_prefix)
-                })
+                .filter(|file| !is_local(file) && !is_inherited(file))
                 .map(|file| file.relative.clone())
                 .take(32)
                 .collect::<Vec<_>>();
@@ -449,4 +446,28 @@ fn fact(
         "confidence": confidence,
         "evidence": evidence,
     })
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+    use crate::common::{file, growth};
+
+    #[test]
+    fn files_of_a_scope_are_not_compared_with_all_others() {
+        let snapshot = |count: usize| RepoSnapshot {
+            root: "/".into(),
+            files: (0..count)
+                .map(|number| file(format!("{}/file{number:05}.rs", ["one", "two"][number % 2])))
+                .collect(),
+        };
+
+        let scopes = json!([{"path": "one", "parent": "."}]);
+
+        let growth = growth(snapshot, |snapshot| {
+            scoped_evidence(snapshot, &scopes, &Value::Null)
+        });
+
+        assert!(growth < 24.0, "{growth}");
+    }
 }

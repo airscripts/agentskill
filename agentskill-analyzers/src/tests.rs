@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 
 use agentskill_core::fs::{MAX_FILE_BYTES, RepoFile, entries, has, read_repo_text};
@@ -331,21 +332,26 @@ fn map_tests(sources: &[&RepoFile], tests: &[&RepoFile]) -> Value {
     let mut mapped = Vec::new();
 
     let mut unmatched_tests = Vec::new();
-    let mut matched_sources = Vec::new();
+    let mut matched_sources = HashSet::new();
+
+    let source_stems = sources
+        .iter()
+        .map(|source| normalized_stem(&source.relative))
+        .collect::<Vec<_>>();
 
     for test in tests {
         let test_stem = normalized_stem(&test.relative);
 
-        let source = sources.iter().find(|source| {
-            normalized_stem(&source.relative) == test_stem
-                || test_stem.ends_with(&normalized_stem(&source.relative))
-                || normalized_stem(&source.relative).ends_with(&test_stem)
-        });
+        let source = sources
+            .iter()
+            .zip(&source_stems)
+            .find(|(_, stem)| test_stem.ends_with(*stem) || stem.ends_with(&test_stem))
+            .map(|(source, _)| source);
 
         if let Some(source) = source {
             mapped.push(json!({"source": source.relative, "test": test.relative}));
 
-            matched_sources.push(source.relative.clone());
+            matched_sources.insert(source.relative.as_str());
         } else {
             unmatched_tests.push(test.relative.clone());
         }
@@ -353,7 +359,7 @@ fn map_tests(sources: &[&RepoFile], tests: &[&RepoFile]) -> Value {
 
     let untested = sources
         .iter()
-        .filter(|source| !matched_sources.contains(&source.relative))
+        .filter(|source| !matched_sources.contains(source.relative.as_str()))
         .map(|source| source.relative.clone())
         .collect::<Vec<_>>();
     json!({
@@ -364,6 +370,9 @@ fn map_tests(sources: &[&RepoFile], tests: &[&RepoFile]) -> Value {
 }
 
 fn normalized_stem(path: &str) -> String {
+    #[cfg(test)]
+    unit_tests::STEMS.with(|count| count.set(count.get() + 1));
+
     let file = Path::new(path)
         .file_stem()
         .and_then(|value| value.to_str())
@@ -393,6 +402,12 @@ fn mirrors_source_tree(sources: &[&RepoFile], tests: &[&RepoFile], test_dir: Opt
     let Some(test_dir) = test_dir else {
         return false;
     };
+
+    let source_stems = sources
+        .iter()
+        .map(|source| normalized_stem(&source.relative))
+        .collect::<HashSet<_>>();
+
     tests.iter().any(|test| {
         let relative = test
             .relative
@@ -403,9 +418,7 @@ fn mirrors_source_tree(sources: &[&RepoFile], tests: &[&RepoFile], test_dir: Opt
             .file_stem()
             .and_then(|value| value.to_str())
             .unwrap_or_default();
-        sources
-            .iter()
-            .any(|source| normalized_stem(&source.relative) == normalized_stem(stem))
+        source_stems.contains(&normalized_stem(stem))
     })
 }
 
@@ -492,4 +505,64 @@ fn fixture_data(language: &str, files: &[&RepoFile]) -> Value {
         })
         .collect::<Vec<_>>();
     json!({"uses_conftest": !locations.is_empty(), "conftest_locations": locations, "fixture_names": names})
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::common::{file, growth};
+
+    thread_local! {
+        pub(super) static STEMS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn the_stem_of_a_file_is_not_made_again_for_each_other_file() {
+        let sources = (0..100)
+            .map(|number| file(format!("src/source{number}x.rs")))
+            .collect::<Vec<_>>();
+
+        let tests = (0..100)
+            .map(|number| file(format!("tests/other{number}y.rs")))
+            .collect::<Vec<_>>();
+
+        let (sources, tests) = (
+            sources.iter().collect::<Vec<_>>(),
+            tests.iter().collect::<Vec<_>>(),
+        );
+        let before = STEMS.get();
+
+        map_tests(&sources, &tests);
+        assert_eq!(STEMS.get() - before, 200);
+
+        assert!(!mirrors_source_tree(&sources, &tests, Some("tests/")));
+        assert_eq!(STEMS.get() - before, 400);
+    }
+
+    #[test]
+    fn sources_are_not_compared_with_all_that_have_a_test() {
+        // Every test belongs to the first source, so finding it takes no time.
+        let files = |count: usize| {
+            let sources = std::iter::once(file("src/x.rs".into()))
+                .chain((1..count).map(|number| file(format!("src/{number}.rs"))))
+                .collect::<Vec<_>>();
+
+            let tests = (0..count)
+                .map(|number| file(format!("tests/{number}x.rs")))
+                .collect::<Vec<_>>();
+
+            (sources, tests)
+        };
+
+        let growth = growth(files, |(sources, tests)| {
+            map_tests(
+                &sources.iter().collect::<Vec<_>>(),
+                &tests.iter().collect::<Vec<_>>(),
+            )
+        });
+
+        assert!(growth < 24.0, "{growth}");
+    }
 }

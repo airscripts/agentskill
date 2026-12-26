@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use agentskill_core::output::ANALYZER_NAMES;
 use serde_json::Value;
@@ -409,4 +410,39 @@ fn assert_contract_schema(actual: &Value, schema: &Value, path: &str) {
         },
         other => panic!("unsupported contract schema value at {path}: {other}"),
     }
+}
+
+/// Four times the files may take four times as long, and sixteen times when each file is compared
+/// with all others. The limit is far from both, and the best of some runs counts.
+/// This looks for large mistakes anywhere. Unit tests look closer at single comparisons.
+#[test]
+fn the_time_grows_with_the_repository_and_not_faster() {
+    let time = |count: usize| {
+        let folder = tempfile::tempdir().unwrap();
+        let sources = folder.path().join("package/src");
+        let tests = folder.path().join("package/tests");
+
+        fs::create_dir_all(&sources).unwrap();
+        fs::create_dir_all(&tests).unwrap();
+        fs::write(folder.path().join("package/Cargo.toml"), "").unwrap();
+
+        for file in 0..count {
+            fs::write(sources.join(format!("source{file}x.rs")), "use a;\n").unwrap();
+            fs::write(tests.join(format!("other{file}y.rs")), "use a;\n").unwrap();
+        }
+
+        (0..3)
+            .map(|_| {
+                let start = Instant::now();
+
+                agentskill_analyzers::run_evidence(folder.path().to_str().unwrap(), None).unwrap();
+                start.elapsed()
+            })
+            .min()
+            .unwrap_or(Duration::MAX)
+    };
+
+    let (small, large) = (time(500), time(2_000));
+
+    assert!(large < small * 9, "{small:?} became {large:?}");
 }
