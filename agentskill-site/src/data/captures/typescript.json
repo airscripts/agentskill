@@ -81,7 +81,7 @@
               "unit": "spaces"
             },
             "line_length": {
-              "max": 22,
+              "max": 23,
               "p50": 3,
               "p75": 18,
               "p95": 22,
@@ -155,7 +155,7 @@
               "language_role": "auxiliary",
               "line_count": 8,
               "path": "package.json",
-              "size_bytes": 95,
+              "size_bytes": 96,
               "type": "file"
             },
             {
