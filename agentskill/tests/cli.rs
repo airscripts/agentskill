@@ -12,7 +12,7 @@ fn both_binaries_report_version() {
         assert!(flag_output.status.success());
         assert!(command_output.status.success());
         assert_eq!(command_output.stdout, flag_output.stdout);
-        assert!(String::from_utf8_lossy(&flag_output.stdout).contains("2.1.0"));
+        assert!(String::from_utf8_lossy(&flag_output.stdout).contains(env!("CARGO_PKG_VERSION")));
     }
 }
 

@@ -8,7 +8,7 @@ usage() {
         'Install Agentskill from a release, or replace an installed one.' \
         '' \
         'Environment:' \
-        '  AGENTSKILL_VERSION       Another version than the latest, such as 2.1.0' \
+        '  AGENTSKILL_VERSION       Another version than the latest, such as 2.2.0' \
         '  AGENTSKILL_PREFIX        Where its bin folder is, instead of ~/.local' \
         '  AGENTSKILL_RELEASE_BASE  Another address of the release files, https:// or file://'
 }
@@ -197,7 +197,7 @@ check_version() {
     printf '%s\n' "$1" | awk '
         /^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$/ { valid = 1 }
         END { exit !(valid && NR == 1) }' ||
-        die "'$1' is no version of Agentskill. Use one such as 2.1.0."
+        die "'$1' is no version of Agentskill. Use one such as 2.2.0."
 }
 
 # Nobody loses another program that has the same name.
@@ -306,7 +306,7 @@ check_start() {
         advice='No release runs with an older one.'
 
         if [ "${needed%%.*}" -gt 2 ] || [ "${needed#*.}" -gt 28 ]; then
-            advice='Releases after 2.1.0 need only glibc 2.28, so choose one of those when it is out.'
+            advice='Releases after 2.1.0 need only glibc 2.28, so choose one of those.'
         fi
 
         die "Agentskill $version needs glibc $needed or newer, and this system has ${here:-an older one}." \

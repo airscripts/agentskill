@@ -16,8 +16,8 @@ Both actions require a checked-out repository. Release mode requires a pinned
 Agentskill release tag; the repository's own workflow uses source mode to test
 the checked-out CLI without depending on a published release.
 
-The Actions of release 2.1.0 cannot install a release, and the fix is not released
-yet. Until it is, pin a commit of `main` that has `install.sh` in its root folder.
+The Actions of release 2.1.0 cannot install a release, so pin the commit of release
+2.2.0 or a later one.
 
 A release is installed below `RUNNER_TEMP` by [`install.sh`](../install.sh) or
 [`install.ps1`](../install.ps1), the installers that people use too. A Linux
