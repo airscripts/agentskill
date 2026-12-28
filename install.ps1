@@ -16,7 +16,7 @@
             'Install Agentskill from a release, or replace an installed one.'
             ''
             'Environment:'
-            '  AGENTSKILL_VERSION       Another version than the latest, such as 2.1.0'
+            '  AGENTSKILL_VERSION       Another version than the latest, such as 2.2.0'
             '  AGENTSKILL_PREFIX        Where its bin folder is, instead of %LOCALAPPDATA%\Programs\Agentskill'
             '  AGENTSKILL_RELEASE_BASE  Another address of the release files, https:// or file://'
         ) | Write-Output
@@ -54,7 +54,7 @@
 
     function Test-Version([string] $Version) {
         if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?\z') {
-            Stop-Install "'$Version' is no version of Agentskill. Use one such as 2.1.0."
+            Stop-Install "'$Version' is no version of Agentskill. Use one such as 2.2.0."
         }
     }
 
