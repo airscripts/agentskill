@@ -306,7 +306,7 @@ check_start() {
         advice='No release runs with an older one.'
 
         if [ "${needed%%.*}" -gt 2 ] || [ "${needed#*.}" -gt 28 ]; then
-            advice='Releases after 2.1.0 need only glibc 2.28, so choose one of those when it is out.'
+            advice='Releases after 2.1.0 need only glibc 2.28, so choose one of those.'
         fi
 
         die "Agentskill $version needs glibc $needed or newer, and this system has ${here:-an older one}." \

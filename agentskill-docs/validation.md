@@ -173,20 +173,19 @@ that file.
 This repository provides a GitHub Action for each command. Pin the Action to a
 commit, and Agentskill to a release.
 
-The Actions of release 2.1.0 cannot install the program, and the fix is not
-released yet. Until it is, pin a commit of `main` that has `install.sh` in its
-root folder, not the commit of the tag `2.1.0`. The program itself can be 2.1.0:
+The Actions of release 2.1.0 cannot install the program, so pin the commit of
+release 2.2.0 or a later one:
 
 ```yaml
 - uses: actions/checkout@v7
 
 - uses: airscripts/agentskill/agentskill-actions/validate@<commit-sha>
   with:
-    version: 2.1.0
+    version: 2.2.0
 
 - uses: airscripts/agentskill/agentskill-actions/drift@<commit-sha>
   with:
-    version: 2.1.0
+    version: 2.2.0
 ```
 
 `validate` fails the job when a document is invalid. `drift` fails it only when the

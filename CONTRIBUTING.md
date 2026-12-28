@@ -72,7 +72,7 @@ To run a release again for an older tag, use the workflow of that tag, since the
 one on `main` needs files that older tags do not have:
 
 ```bash
-gh workflow run release.yml --ref 2.1.0 -f tag=2.1.0
+gh workflow run release.yml --ref 2.2.0 -f tag=2.2.0
 ```
 
 Use `make build`, `make coverage`, `make security`, or `make workflows` for

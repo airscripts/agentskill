@@ -1,6 +1,6 @@
 {
   "evidence": {
-    "agentskill_version": "2.1.0",
+    "agentskill_version": "2.2.0",
     "analyzers": {
       "config": {
         "auxiliary": {

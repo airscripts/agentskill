@@ -1,15 +1,14 @@
 # CLI Reference
 
 Both `agentskill` and `agsk` expose the same read-only commands.
-`agentskill version` prints the same output as `agentskill --version`. It is not
-released yet: 2.1.0 has only the option.
+`agentskill version` prints the same output as `agentskill --version`.
 
 The program never writes or updates `AGENTS.md`. That is the work of your agent,
 as described in [Use From An Agent](./agents.md).
 
 | Command | Result |
 | --- | --- |
-| `version` | The installed version. Not released yet. |
+| `version` | The installed version. |
 | `analyze` | The output of all seven analyzers. It accepts several repositories. |
 | `evidence` | Normalized facts with their sources, for the agent. |
 | `scopes` | The folders that have, or could have, guidance of their own. |

@@ -106,11 +106,11 @@ Windows, and says how to add that folder to your `PATH`. It never overwrites a
 program of another project that has the same name.
 
 These environment variables change what it does, for example with
-`| AGENTSKILL_VERSION=2.1.0 sh` at the end of the first command:
+`| AGENTSKILL_VERSION=2.2.0 sh` at the end of the first command:
 
 | Variable | Purpose |
 | --- | --- |
-| `AGENTSKILL_VERSION` | Installs another version than the latest, such as `2.1.0`. |
+| `AGENTSKILL_VERSION` | Installs another version than the latest, such as `2.2.0`. |
 | `AGENTSKILL_PREFIX` | Uses the `bin` folder in this folder. |
 | `AGENTSKILL_RELEASE_BASE` | Takes the release files from another address, `https://` or `file://`. |
 
